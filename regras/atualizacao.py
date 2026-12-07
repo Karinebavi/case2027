@@ -60,6 +60,13 @@ def atualizar(simular=False, origem="robô"):
         _status(r, simular)
         return r
     novos = normalizacao.normalizar(df, mapa)
+    # quem se inscreveu mais de uma vez (mesmo CNPJ): a base fica com a última; o histórico vai aqui
+    from regras import reenvios
+    rep = reenvios.calcular(novos)
+    r["organizacoes_no_wix"] = len(novos) - sum(len(v) - 1 for v in rep.values())
+    r["reenvios"] = len(rep)
+    if not simular:
+        reenvios.salvar(rep)
     base = base_dados.carregar()
     if "id_envio" in base.columns and "id_envio" in novos.columns:
         ja = set(base["id_envio"].astype(str).str.strip()) - {""}
