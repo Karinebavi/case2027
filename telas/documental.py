@@ -304,6 +304,7 @@ def mostrar():
 
     _metricas(linhas, f, wix_ok)
     _lote(linhas, estado)
+    _avisar_documentos(linhas, dados)
     _baixar_todos(linhas, estado)
 
     dig = _quadro(linhas)
@@ -314,6 +315,43 @@ def mostrar():
         st.caption("Clique numa linha do quadro para ver o detalhe e decidir.")
 
     _banco_descartadas(f)
+
+
+def _pontos_lidos(auto):
+    """Frases do que não ficou OK na leitura ("Cartão CNPJ: ..."), para o e-mail."""
+    return [f"{titulo}: {texto}" for chave, titulo, _ in _DOCS
+            for cor, texto, *_ in ((auto or {}).get(chave) or {}).get("linhas", []) if cor != "verde"]
+
+
+def _avisar_documentos(linhas, dados):
+    """E-mail pronto para cada organização já lida, com os pontos que a leitura encontrou."""
+    from regras import avisos
+    from telas import _aviso
+    lidas = [l for l in linhas if l["auto"] and l["status"] == "pendente" and _pontos_lidos(l["auto"])]
+    if not lidas:
+        return
+    feitos = avisos.carregar("documentos")
+    sem_aviso = sum(1 for l in lidas if not (feitos.get(l["dig"]) or {}).get("avisada_em"))
+    titulo = f"Avisar as organizações sobre os documentos · {len(lidas)} com pontos a resolver"
+    if sem_aviso:
+        titulo += f" · {sem_aviso} sem aviso"
+    with st.expander(titulo, icon=":material/forward_to_inbox:"):
+        st.caption("Para cada organização já lida: o e-mail vem pronto com o que a leitura encontrou "
+                   "(o que falta ou precisa corrigir). Confira, edite se quiser e abra no Outlook.")
+        rotulos = {l["dig"]: f"{l['pos']}º · {l['nome']} · {l['situacao']}{_aviso.titulo_espera(feitos.get(l['dig']))}"
+                   for l in sorted(lidas, key=lambda x: x["pos"])}
+        dig = st.selectbox("Organização", list(rotulos), format_func=rotulos.get, key="avisar_docs_org")
+        linha = next(l for l in lidas if l["dig"] == dig)
+        pontos = _pontos_lidos(linha["auto"])
+        for ponto in pontos:
+            st.markdown(f"- {ponto}")
+        base = dados[dados["cnpj"].map(so_digitos) == dig]
+        row = base.iloc[-1].to_dict() if len(base) else {}
+        corpo = contato.modelo_documentos_lidos(linha["nome"], pontos, str(row.get("responsavel") or ""),
+                                                nao_apto=linha["auto"].get("resultado") == "NAO_APTO")
+        extra = {"cnpj": dig, "nome": linha["nome"]}
+        _aviso.caixa_email(f"docs_{dig}", row, contato.ASSUNTO_DOCUMENTOS, corpo, feitos.get(dig),
+                           lambda aviso, d=dig: avisos.marcar("documentos", d, {**aviso, **extra}))
 
 
 def _metricas(linhas, f, wix_ok):

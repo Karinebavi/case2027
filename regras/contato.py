@@ -155,3 +155,25 @@ def modelo_coerencia_lie(nome, perguntas, resposta_23, responsavel="",
         f"refaça a inscrição pelo link abaixo — vale a inscrição mais recente:\n{link}\n\n"
         f"{ASSINATURA}"
     )
+
+
+# Depois da leitura dos documentos (Fase 2): o que precisa ser enviado ou corrigido
+ASSUNTO_DOCUMENTOS = "CASE 2027 — conferência dos documentos da sua organização"
+
+
+def modelo_documentos_lidos(nome, pontos, responsavel="", nao_apto=False):
+    """`pontos`: frases "Documento: o que foi visto" (só os que não ficaram OK)."""
+    saudacao = f"Olá, {responsavel.split()[0]}!" if str(responsavel).strip() else f"Olá, equipe da {nome}!"
+    lista = "\n".join(f"- {p}" for p in pontos) or "- (nenhum ponto)"
+    pedido = ("Sem esses ajustes a organização não consegue seguir no processo. "
+              if nao_apto else "")
+    return (
+        f"{saudacao}\n\n"
+        f"A {nome} está na etapa de conferência de documentos do CASE 2027. Conferimos o cartão CNPJ, "
+        "o estatuto social e a ata da diretoria que vocês enviaram e encontramos os pontos abaixo:\n\n"
+        f"{lista}\n\n"
+        f"{pedido}Pedimos que respondam a este e-mail com os documentos corrigidos ou que faltam — "
+        "completos (todas as páginas), em PDF ou fotos legíveis, com os carimbos do cartório visíveis.\n\n"
+        "Se algum ponto não proceder, é só nos explicar na resposta.\n\n"
+        f"{ASSINATURA}"
+    )
