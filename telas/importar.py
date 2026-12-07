@@ -35,6 +35,7 @@ def mostrar():
 
     atualizacao_automatica()
     painel_cnpj()
+    painel_reenvios()
     painel_ja_participaram()
     painel_areas_vale()
 
@@ -201,9 +202,15 @@ def atualizacao_automatica():
     with st.container(border=True):
         c = st.columns([3, 1], vertical_alignment="center")
         if ult and ult.get("ok"):
+            from regras import reenvios
+            rep = reenvios.carregar()
+            extra = sum(len(v) - 1 for v in rep.values())
+            envios = ult.get("no_wix")
+            explica = (f" = {envios - extra} organizações ({len(rep)} se inscreveram mais de uma vez; "
+                       "vale a última)") if rep and isinstance(envios, int) else ""
             c[0].markdown(f"**Inscrições do Wix** · atualizadas em {_quando(ult.get('quando'))} "
                           f"({ult.get('origem', 'robô')}): {ult.get('novas', 0)} nova(s), "
-                          f"{ult.get('no_wix', '—')} no formulário.")
+                          f"{envios if envios is not None else '—'} envios no formulário{explica}.")
             c[0].caption("O robô confere o Wix de 2 em 2 horas, e o sistema confere ao ser aberto se a "
                          "última busca tem mais de 1 hora. Use o botão para não esperar.")
         elif ult:
@@ -225,6 +232,27 @@ def atualizacao_automatica():
             else:
                 st.toast(f"Não consegui atualizar: {r.get('erro')}")
             st.rerun()
+
+
+def painel_reenvios():
+    """Quem se inscreveu mais de uma vez: a lista, com as datas e qual envio vale."""
+    from regras import reenvios
+    from regras.memoria import so_digitos
+    rep = reenvios.carregar()
+    base = st.session_state.get("dados")
+    if not rep or base is None or not len(base):
+        return
+    nomes = {so_digitos(r.get("cnpj", "")): str(r.get("nome_entidade") or "—").strip() for _, r in base.iterrows()}
+    with st.expander(f"Inscreveram-se mais de uma vez · {len(rep)} organizações (vale a última)",
+                     icon=":material/repeat:"):
+        st.caption("Mesmo CNPJ, mais de um envio no Wix. O sistema fica com a inscrição mais recente — é ela "
+                   "que vale no Ranking (coluna Envios). As anteriores continuam guardadas no Wix.")
+        st.dataframe(pd.DataFrame({
+            "Organização": [nomes.get(d, "—") for d in rep],
+            "Envios": [len(v) for v in rep.values()],
+            "Datas dos envios": [", ".join(reenvios.data_br(x) for x in v) for v in rep.values()],
+            "Vale a de": [reenvios.data_br(v[-1]) for v in rep.values()],
+        }), hide_index=True, width="stretch")
 
 
 def painel_ja_participaram():

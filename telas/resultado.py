@@ -55,25 +55,62 @@ def _col_pontos(chave):
     return f"{campos_def.NUMERO_FORMULARIO[chave]} · pontos"
 
 
-def _respostas_que_nao_combinam(dados):
+def _refizeram(dados, feitos, f):
+    """Avisadas que mandaram inscrição nova depois do aviso (mesmo CNPJ, outro envio).
+    A base já fica com a última: aqui só mostramos o resultado da requalificação."""
+    from regras.cnpj import _chave
+    ids = {_chave(r) for _, r in dados.iterrows()}
+    por_cnpj = {so_digitos(r.get("cnpj", "")): r for _, r in dados.iterrows()}
+    sit = {d: (s, n) for d, s, n in zip(f["dig"], f["Situação"], f["Nota"])}
+    saida = []
+    for k, aviso in feitos.items():
+        d = so_digitos(aviso.get("cnpj", ""))
+        atual = por_cnpj.get(d)
+        if k in ids or not d or atual is None:
+            continue  # ainda é a inscrição avisada (não refez) ou não achamos a organização
+        saida.append({"nome": str(atual.get("nome_entidade") or aviso.get("nome") or "—").strip(),
+                      "quando": str(atual.get("data_envio") or "")[:10], "combina": not coerencia.checar(atual),
+                      "situacao": sit.get(d, ("—", None))[0], "nota": sit.get(d, ("—", None))[1], "cnpj": d})
+    return saida
+
+
+def _respostas_que_nao_combinam(dados, f):
     """21/22 marcam a Lei de Incentivo ao Esporte e a 23 diz "Ainda não tenho projeto na LIE":
-    a equipe escolhe a organização e manda o e-mail pedindo confirmação (ou nova inscrição)."""
+    a equipe escolhe a organização e manda o e-mail pedindo confirmação (ou nova inscrição).
+    Quem refaz a inscrição é requalificado sozinho (vale a última) e aparece em "Refizeram"."""
     from regras import avisos, contato
     from regras.cnpj import _chave
     from telas import _aviso
     itens = [(_chave(r), r) for _, r in dados.iterrows() if coerencia.checar(r)]
-    if not itens:
-        return
     feitos = avisos.carregar("coerencia_lie")
+    refeitas = _refizeram(dados, feitos, f)
+    if not itens and not refeitas:
+        return
     pendentes = sum(1 for k, _ in itens if not (feitos.get(k) or {}).get("avisada_em"))
     titulo = f"Respostas que não combinam (21/22 × 23) · {len(itens)}"
     if pendentes:
         titulo += f" · {pendentes} sem aviso"
+    if refeitas:
+        titulo += f" · {len(refeitas)} refizeram a inscrição"
     with st.expander(titulo, icon=":material/rule:"):
         st.caption("Marcaram a Lei de Incentivo ao Esporte na pergunta 21 ou 22, mas na 23 responderam "
                    "“Ainda não tenho projeto na LIE”. Não muda a nota: peça para confirmarem e, se marcaram "
                    "errado, para refazerem a inscrição (vale a mais recente).")
-        rotulos = {k: f"{str(r.get('nome_entidade') or '—').strip()}{_aviso.titulo_espera(feitos.get(k))}"
+        if refeitas:
+            st.markdown("**Refizeram a inscrição depois do aviso** (o Ranking já usa a inscrição nova)")
+            for x in refeitas:
+                nota = f", nota {int(x['nota'])}" if x["nota"] is not None and str(x["nota"]) != "nan" else ""
+                if x["combina"]:
+                    st.success(f"**{x['nome']}** · refez em {x['quando'][8:10]}/{x['quando'][5:7]}: agora combina "
+                               f"— requalificada ({x['situacao']}{nota}).", icon=":material/task_alt:")
+                else:
+                    st.warning(f"**{x['nome']}** · refez em {x['quando'][8:10]}/{x['quando'][5:7]}, mas ainda não "
+                               f"combina ({x['situacao']}{nota}).", icon=":material/warning:")
+        if not itens:
+            return
+        refez_cnpj = {x["cnpj"] for x in refeitas if not x["combina"]}
+        rotulos = {k: (f"{str(r.get('nome_entidade') or '—').strip()}{_aviso.titulo_espera(feitos.get(k))}"
+                       + (" · refez e ainda não combina" if so_digitos(r.get("cnpj", "")) in refez_cnpj else ""))
                    for k, r in itens}
         k = st.selectbox("Organização", list(rotulos), format_func=rotulos.get, key="coerencia_org")
         linha = dict(itens)[k]
@@ -83,8 +120,10 @@ def _respostas_que_nao_combinam(dados):
         nome = str(linha.get("nome_entidade") or "sua organização").strip()
         corpo = contato.modelo_coerencia_lie(nome, perguntas, str(linha.get("p20_lie") or ""),
                                              str(linha.get("responsavel") or ""), coerencia.LINK_FORMULARIO)
+        # o CNPJ e o nome vão junto do aviso: é por eles que reconhecemos a inscrição nova
+        extra = {"cnpj": so_digitos(linha.get("cnpj", "")), "nome": nome}
         _aviso.caixa_email(f"coer_{k}", linha, contato.ASSUNTO_COERENCIA, corpo, feitos.get(k),
-                           lambda aviso, k=k: avisos.marcar("coerencia_lie", k, aviso))
+                           lambda aviso, k=k: avisos.marcar("coerencia_lie", k, {**aviso, **extra}))
 
 
 def mostrar():
@@ -127,7 +166,7 @@ def mostrar():
     c[3].metric("Com problema", int(((f["Problemas"] != "") & ~eliminada).sum()),
                 help="Não eliminadas, mas com algo a conferir: CNPJ inválido ou repetido, campo em branco, "
                      "pergunta não respondida, respostas que não combinam.")
-    _respostas_que_nao_combinam(dados)
+    _respostas_que_nao_combinam(dados, f)
 
     # ----------------------- controles -----------------------
     with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
@@ -200,7 +239,12 @@ def mostrar():
             disp[rotulo] = disp["dig"].map(lambda d, k=chave: str((por_dig.get(d) or {}).get(k, "") or "").strip())
             resp_cols.append(rotulo)
     disp["Vale"] = disp["Área Vale"].fillna(False).astype(bool).map(lambda x: "Vale" if x else "")
-    colunas = ["Posição", "Entidade", "Vale", "Nota", "Situação", "Fase 2", "Problemas", "Cidade", "UF",
+    # Inscreveu-se mais de uma vez (mesmo CNPJ): "2 envios (vale 05/12)" — o Ranking usa o último
+    from regras import reenvios
+    rep = reenvios.carregar()
+    disp["Envios"] = disp["dig"].map(lambda d: f"{len(rep[d])} envios (vale {reenvios.data_br(rep[d][-1])})"
+                                     if d in rep else "")
+    colunas = ["Posição", "Entidade", "Vale", "Envios", "Nota", "Situação", "Fase 2", "Problemas", "Cidade", "UF",
                "Anos"] + resp_cols
     disp = disp[colunas].rename(columns={"Anos": "Tempo (anos)"})
     # Eliminada não tem posição: mostra "—". Texto com espaços à esquerda para a ordem
@@ -223,8 +267,11 @@ def mostrar():
     def _cor_vale(val):  # áreas de atuação da Vale: laranja da marca
         return "background-color:#FFE8CC;color:#9A4A00;font-weight:700" if val == "Vale" else ""
 
+    def _cor_envios(val):  # inscreveu-se de novo: azul claro
+        return "background-color:#E3F0FF;color:#174A8C;font-weight:600" if val else ""
+
     estilo = disp.style.map(_cor_sit, subset=["Situação"]).map(_cor_pool, subset=["Fase 2"]) \
-        .map(_cor_vale, subset=["Vale"]) \
+        .map(_cor_vale, subset=["Vale"]).map(_cor_envios, subset=["Envios"]) \
         .format({"Tempo (anos)": "{:.1f}"}, na_rep="")
     if nao_reconhecida:
         estilo = estilo.apply(_cor_nao_reconhecida, subset=list(nao_reconhecida))
@@ -233,6 +280,9 @@ def mostrar():
                                                help="Eliminadas não têm posição (—)."),
         "Entidade": st.column_config.TextColumn("Entidade", width="large", pinned=True),
         "Nota": st.column_config.ProgressColumn("Nota", min_value=0, max_value=70, format="%d", width="small"),
+        "Envios": st.column_config.TextColumn("Envios", width="medium",
+                                              help="Inscreveu-se mais de uma vez com o mesmo CNPJ. Vale a última "
+                                                   "inscrição (a data entre parênteses): é ela que está no Ranking."),
         "Vale": st.column_config.TextColumn("Vale", width="small", pinned=True,
                                             help="Organização numa cidade de atuação da Vale (só destaque; "
                                                  "não muda nota nem posição)."),
