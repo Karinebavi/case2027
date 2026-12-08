@@ -151,3 +151,13 @@ def test_conferir_de_novo_nao_apaga_o_aviso(monkeypatch):
                     "avisada_por": "equipe", "espera": "nova_inscricao"}}
     novo = cnpj.conferir_base(base, so_novas=False, diags=diags)
     assert novo["x1"]["espera"] == "nova_inscricao" and novo["x1"]["avisada_em"] == "26/11/2026 10:00"
+
+
+def test_email_dos_documentos_lista_os_pontos_lidos():
+    from regras import contato
+    pontos = ["Cartão CNPJ: emitido em 04/04/2025; pedir o cartão atualizado",
+              "Ata de eleição/posse da diretoria: mandato venceu em 10/08/2025"]
+    corpo = contato.modelo_documentos_lidos("Associação Exemplo", pontos, "Ana Exemplo", nao_apto=True)
+    assert corpo.startswith("Olá, Ana!") and all(f"- {p}" in corpo for p in pontos)
+    assert "não consegue seguir" in corpo and "todas as páginas" in corpo
+    assert "não consegue seguir" not in contato.modelo_documentos_lidos("X", pontos)
