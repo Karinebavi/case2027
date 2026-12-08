@@ -90,13 +90,15 @@ def test_emissao_diferente_da_inscricao_e_atencao():
 
 
 @pytest.mark.parametrize("local", ["prerrogativas", "meios_ou_atividades", "outro_artigo", "natureza_ou_carater"])
-def test_esporte_fora_do_artigo_de_finalidades_e_atencao(local):
-    assert _status(_av(_leitura(estatuto__finalidade__local=local)), "finalidade", "esportiva") == ["ATENCAO"]
+def test_esporte_fora_do_artigo_de_finalidades_e_nao_apto(local):
+    # Karine, 08/12/2026: o esporte precisa estar entre as finalidades do estatuto
+    av = _av(_leitura(estatuto__finalidade__local=local))
+    assert _status(av, "finalidade", "esportiva") == ["NAO_APTO"] and av["resultado"] == "NAO_APTO"
 
 
-def test_sem_esporte_e_pendencia():
+def test_sem_esporte_e_nao_apto():
     av = _av(_leitura(estatuto__finalidade__local="nao_encontrado"))
-    assert _status(av, "finalidade", "esportiva") == ["PENDENCIA"]
+    assert _status(av, "finalidade", "esportiva") == ["NAO_APTO"] and av["resultado"] == "NAO_APTO"
 
 
 def test_numeracao_quebrada_e_atencao():
@@ -111,11 +113,11 @@ def test_mandato_pelo_estatuto_quando_a_ata_nao_diz_duracao():
     assert item["status"] == "OK" and "estatuto" in item["motivo"]
 
 
-def test_mandato_vencido_e_pendencia_e_com_prorrogacao_e_atencao():
+def test_mandato_vencido_e_nao_apto_mesmo_com_prorrogacao_prevista():
     L = _leitura(atas__0__data_assembleia="10/03/2020")
-    assert _status(_av(L), "mandato", "vigente") == ["PENDENCIA"]
+    assert _status(_av(L), "mandato", "vigente") == ["NAO_APTO"] and _av(L)["resultado"] == "NAO_APTO"
     L = _leitura(atas__0__data_assembleia="10/03/2020", atas__0__prorrogacao_trecho="prorroga-se até a posse")
-    assert _status(_av(L), "mandato", "vigente") == ["ATENCAO"]
+    assert _status(_av(L), "mandato", "vigente") == ["NAO_APTO"]
 
 
 def test_ata_de_fundacao_vale_se_o_mandato_esta_vigente():
@@ -141,9 +143,19 @@ def test_escolhe_a_ata_mais_recente_da_diretoria():
     assert _status(_av(L), "mandato", "vigente") == ["OK"]
 
 
-def test_so_protocolado_e_pendencia():
-    L = _leitura(estatuto__registro=_reg(situacao="so_protocolado"))
-    assert _status(_av(L), "cartorio", "estatuto") == ["PENDENCIA"]
+def test_so_protocolado_ou_sem_registro_e_nao_apto():
+    for sit in ("so_protocolado", "sem_indicacao"):
+        L = _leitura(estatuto__registro=_reg(situacao=sit))
+        assert _status(_av(L), "cartorio", "estatuto") == ["NAO_APTO"] and _av(L)["resultado"] == "NAO_APTO"
+    L = _leitura(atas__0__registro=_reg(situacao="sem_indicacao"))
+    assert _status(_av(L), "cartorio", "ata") == ["NAO_APTO"]
+
+
+def test_sem_cartao_cnpj_e_nao_apto():
+    L = _leitura()
+    L["cartao"] = None
+    av = _av(L)
+    assert _status(av, "cartao", "Cartão") == ["NAO_APTO"] and av["resultado"] == "NAO_APTO"
 
 
 def test_carimbo_ilegivel_e_confira_visualmente_nunca_pendencia():

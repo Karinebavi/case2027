@@ -129,7 +129,8 @@ def _documentos(L, insc):
 def _cartao(L, insc):
     c = L.get("cartao")
     if not c:
-        return [_item("cartao", "Cartão CNPJ", PENDENCIA, "Cartão CNPJ não encontrado entre os documentos.")]
+        return [_item("cartao", "Cartão CNPJ", NAO_APTO, "Cartão CNPJ não encontrado entre os documentos "
+                      "(um Quadro de Sócios ou uma consulta do TCU não substituem o cartão).")]
     ev = _ev(c.get("arquivo"), c.get("pagina"))
     itens = []
     sit = _sem_acento(c.get("situacao_cadastral"))
@@ -188,7 +189,7 @@ def _cartao(L, insc):
 def _finalidade(L):
     e = L.get("estatuto")
     if not e:
-        return [_item("finalidade", "Estatuto", PENDENCIA, "Estatuto não encontrado entre os documentos.")]
+        return [_item("finalidade", "Estatuto", NAO_APTO, "Estatuto não encontrado entre os documentos.")]
     f = e.get("finalidade") or {}
     ev = _ev(e.get("arquivo"), f.get("pagina"), f.get("artigo"), f.get("trecho"))
     local = f.get("local")
@@ -198,10 +199,11 @@ def _finalidade(L):
     elif local in ("outro_artigo", "meios_ou_atividades", "prerrogativas", "natureza_ou_carater"):
         lugar = {"outro_artigo": "em outro artigo", "meios_ou_atividades": "só entre os meios/atividades",
                  "prerrogativas": "só entre as prerrogativas", "natureza_ou_carater": "só no caráter/nome"}[local]
-        itens = [_item("finalidade", "Finalidade esportiva", ATENCAO,
-                       f"Esporte aparece {lugar} ({onde}), fora do artigo de finalidades.", ev)]
+        itens = [_item("finalidade", "Finalidade esportiva", NAO_APTO,
+                       f"Esporte aparece {lugar} ({onde}), fora do artigo de finalidades — o esporte "
+                       "precisa estar entre as finalidades do estatuto.", ev)]
     else:
-        itens = [_item("finalidade", "Finalidade esportiva", PENDENCIA,
+        itens = [_item("finalidade", "Finalidade esportiva", NAO_APTO,
                        "Não há finalidade esportiva no estatuto.", ev)]
     num = e.get("numeracao_artigos") or {}
     falhas = num.get("falhas") or []
@@ -225,7 +227,7 @@ def _mandato(L, insc):
     e = L.get("estatuto") or {}
     me = e.get("mandato_diretoria") or {}
     if not a:
-        return [_item("mandato", "Ata da diretoria", PENDENCIA,
+        return [_item("mandato", "Ata da diretoria", NAO_APTO,
                       "Nenhuma ata que eleja ou empossa a diretoria foi encontrada.")]
     ev = _ev(a.get("arquivo"), a.get("pagina_periodo"), trecho=a.get("periodo_trecho"))
     assembleia = data(a.get("data_assembleia"))
@@ -245,12 +247,12 @@ def _mandato(L, insc):
         itens.append(_item("mandato", "Mandato vigente", OK,
                            f"Vigente: {_br(inicio)} a {_br(fim)} ({como}).", ev))
     elif a.get("prorrogacao_trecho") or me.get("prorrogacao_trecho"):
-        itens.append(_item("mandato", "Mandato vigente", ATENCAO,
-                           f"Mandato terminou em {_br(fim)}; há prorrogação prevista — confira se há ata "
-                           "registrada que prorrogue.", ev))
+        itens.append(_item("mandato", "Mandato vigente", NAO_APTO,
+                           f"Mandato vencido em {_br(fim)}. O estatuto/ata prevê prorrogação — só vale com ata "
+                           "registrada que prorrogue ou da nova diretoria.", ev))
     else:
-        itens.append(_item("mandato", "Mandato vigente", PENDENCIA,
-                           f"Mandato vencido em {_br(fim)} — peça a ata da diretoria atual.", ev))
+        itens.append(_item("mandato", "Mandato vigente", NAO_APTO,
+                           f"Mandato vencido em {_br(fim)} — falta a ata da diretoria atual, registrada.", ev))
     if a.get("duracao_anos") and me.get("duracao_anos") and \
             abs(float(a["duracao_anos"]) - float(me["duracao_anos"])) > 0.01:
         itens.append(_item("mandato", "Ata x estatuto", ATENCAO,
@@ -288,11 +290,11 @@ def _registro(peca, reg, sede, bloco="cartorio"):
                            f"Há carimbo de cartório, mas não dá para ler "
                            f"({reg.get('posicao_na_pagina') or 'página indicada'}).", ev))
     elif sit == "so_protocolado":
-        itens.append(_item(bloco, f"Registro {de}", PENDENCIA,
-                           "Só protocolado no cartório, sem registro — peça o registrado.", ev))
+        itens.append(_item(bloco, f"Registro {de}", NAO_APTO,
+                           "Só protocolado no cartório, sem registro — precisa estar registrado.", ev))
     else:
-        itens.append(_item(bloco, f"Registro {de}", PENDENCIA,
-                           f"Sem registro em cartório ({peca} enviado).", ev))
+        itens.append(_item(bloco, f"Registro {de}", NAO_APTO,
+                           f"Sem registro em cartório ({peca} enviado) — precisa estar registrado.", ev))
     cid = _cidade(reg.get("cidade_cartorio"))
     if sit == "registrado" and cid and sede and cid != _cidade(sede):
         itens.append(_item(bloco, f"Cidade do cartório ({peca})", ATENCAO,
@@ -326,8 +328,8 @@ def avaliar(leitura, cnpj=None, data_inscricao=None, cidade_uf=None):
         if sts:
             blocos[b] = max(sts, key=_PESO.get)
     pior = max((i["status"] for i in itens), key=_PESO.get, default=OK)
-    # Sem cartão, sem estatuto ou sem ata da diretoria não há como aprovar: o resultado
-    # é Não apto até a entidade mandar o documento (cada item continua como Pendência).
+    # Decisão da Karine (08/12/2026): sem cartão CNPJ, sem esporte nas finalidades do estatuto,
+    # mandato vencido, estatuto/ata sem registro em cartório ou sem ata da diretoria = NÃO APTO.
     faltam = [nome for nome, falta in (("cartão CNPJ", not leitura.get("cartao")),
                                        ("estatuto", not leitura.get("estatuto")),
                                        ("ata da diretoria", not _ata_da_diretoria(leitura))) if falta]

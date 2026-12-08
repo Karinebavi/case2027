@@ -86,21 +86,24 @@ Inscrições (Wix)
 - **Regras (combinadas com a Karine em 06/11/2026):**
   - **Cartão CNPJ — Não apto** se a situação não for ATIVA, se a natureza for de
     empresa (2xx, Ltda, MEI, empresário) ou se a abertura for depois de 01/03/2026.
-    Emissão em dia diferente da inscrição = Atenção. O resto é atenção, nunca exclusão.
+    Emissão em dia diferente da inscrição = Atenção. **Sem cartão CNPJ = Não apto**
+    (Quadro de Sócios ou consulta do TCU não substituem — 08/12/2026).
   - **Finalidade:** esporte no artigo de finalidades (ou em qualquer artigo da seção
-    de finalidades, inclusive "Das Atividades") = OK; só em meios, prerrogativas ou
-    no caráter/nome = Atenção; nenhum = Pendência. Número de artigo pulado ou
+    de finalidades, inclusive "Das Atividades") = OK; **fora das finalidades (só em
+    meios, prerrogativas, outro artigo ou no caráter/nome) ou nenhum = Não apto**
+    (decisão de 08/12/2026). Número de artigo pulado ou
     repetido = Atenção.
   - **Mandato:** não exige ata de "eleição/posse" — **qualquer ata que eleja ou
     empossa** (inclusive a de **fundação**) vale se o mandato estiver **vigente na
     data da inscrição**. Ordem: período escrito na ata → data da assembleia +
     duração (da ata ou do estatuto). Período só com mês/ano vai até o fim do mês.
-    Vencido = Pendência (Atenção se o estatuto/ata prevê prorrogação). Ata e
+    **Vencido = Não apto** (mesmo com prorrogação prevista, sem ata registrada que
+    prorrogue — 08/12/2026). **Sem ata da diretoria = Não apto**. Ata e
     estatuto com duração diferente = Atenção, com os dois trechos.
   - **Cartório:** só vale registro/averbação em **Registro Civil de Pessoas
     Jurídicas** (cartório que acumula Títulos e Documentos **e** Pessoas Jurídicas
-    vale). Selo de firma ou de autenticação **não** é registro. "Só protocolado" ou
-    sem registro = Pendência. Carimbo que existe mas não dá para ler = **Confira
+    vale). Selo de firma ou de autenticação **não** é registro. **"Só protocolado" ou
+    sem registro (estatuto ou ata) = Não apto** (08/12/2026). Carimbo que existe mas não dá para ler = **Confira
     visualmente** (nunca Pendência). Cartório em cidade diferente da sede = Atenção.
 - **Gabarito:** casos reais conferidos pela Karine ficam em `testes/gabarito/`
   (**só no computador dela — fora do GitHub**) e servem para medir a leitura.
