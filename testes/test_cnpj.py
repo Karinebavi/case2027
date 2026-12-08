@@ -161,3 +161,13 @@ def test_email_dos_documentos_lista_os_pontos_lidos():
     assert corpo.startswith("Olá, Ana!") and all(f"- {p}" in corpo for p in pontos)
     assert "não consegue seguir" in corpo and "todas as páginas" in corpo
     assert "não consegue seguir" not in contato.modelo_documentos_lidos("X", pontos)
+
+
+def test_whatsapp_dos_documentos_com_prazo_e_link():
+    from regras import contato
+    pontos = ["Cartão CNPJ: emitido em 04/04/2025 — peça o cartão do dia. (CNPJ AAV.pdf, p. 1)"]
+    msg = contato.modelo_whatsapp_documentos("Associação Exemplo", pontos, "Ana Exemplo")
+    assert msg.startswith("Olá, Ana!") and "15/01/2027" in msg and "case.org.br/inscricoes2027" in msg
+    assert "AAV.pdf" not in msg and "• Cartão CNPJ: emitido em 04/04/2025" in msg
+    link = contato.link_whatsapp("(31) 99999-0000", msg)
+    assert link.startswith("https://wa.me/5531999990000?text=")
