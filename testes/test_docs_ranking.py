@@ -1,0 +1,75 @@
+# -*- coding: utf-8 -*-
+"""Documentos dentro do Ranking (08/12/2026): só a APTA ganha posição; cartão de outra data
+confirmado na Receita depois da inscrição vale como o cartão do dia."""
+import pandas as pd
+
+from leitura import regras_ia as R
+from regras import classificacao, doc_status
+from testes.test_regras_ia import INSCRICAO, _leitura
+
+
+def _rf(**k):
+    base = {"quando": "08/12/2026", "situacao": "ATIVA", "natureza_codigo": "3999",
+            "natureza": "Associação Privada"}
+    base.update(k)
+    return base
+
+
+def _emissao(rf):
+    av = R.avaliar(_leitura(cartao__data_emissao="01/10/2026"), data_inscricao=INSCRICAO, receita=rf)
+    return [i["status"] for i in av["itens"] if i["item"] == "Data de emissão"], av["resultado"]
+
+
+def test_cartao_de_outra_data_confirmado_na_receita_vale():
+    assert _emissao(_rf()) == (["OK"], "APTO")
+
+
+def test_receita_nao_resolve_se_inativa_empresa_ou_consulta_antiga():
+    assert _emissao(_rf(situacao="BAIXADA"))[0] == ["ATENCAO"]
+    assert _emissao(_rf(natureza_codigo="2062"))[0] == ["ATENCAO"]
+    assert _emissao(_rf(quando="01/11/2026"))[0] == ["ATENCAO"]  # antes da inscrição
+    assert _emissao(None)[0] == ["ATENCAO"]
+
+
+def _scored():
+    return pd.DataFrame({
+        "CNPJ": ["11.111.111/0001-11", "22.222.222/0001-22", "33.333.333/0001-33", "44.444.444/0001-44"],
+        "Nota": [60, 55, 50, 40],
+        "Status": ["Em classificação"] * 3 + ["Eliminada"],
+        "_data_fundacao": ["01/01/2000"] * 4,
+    })
+
+
+def test_so_apta_ganha_posicao():
+    docs = {"11111111000111": {"resultado": "APTO_COM_AJUSTES", "motivo": "cartão"},
+            "22222222000122": {"resultado": "APTO"},
+            "44444444000144": {"resultado": "APTO"}}
+    df = classificacao.classificar(_scored(), vagas=10, docs=docs)
+    sit = dict(zip(df["CNPJ"], df["Situação"]))
+    pos = dict(zip(df["CNPJ"], df["Posição"]))
+    assert sit["11.111.111/0001-11"] == "Pendente (documentos)" and pos["11.111.111/0001-11"] is None
+    assert sit["22.222.222/0001-22"] == "Classificada" and pos["22.222.222/0001-22"] == 1
+    assert sit["33.333.333/0001-33"] == "Aguardando leitura"
+    assert sit["44.444.444/0001-44"] == "Eliminada"
+
+
+def test_sem_docs_classifica_como_antes():
+    df = classificacao.classificar(_scored(), vagas=10)
+    assert list(df["Posição"][:3]) == [1, 2, 3]
+
+
+def test_doc_status_decisao_manual_e_leitura():
+    dados = pd.DataFrame({"cnpj": ["11111111000111", "22222222000122", "33333333000133"],
+                          "data_envio": ["06/11/2026"] * 3, "cidade": ["Cidade Exemplo"] * 3, "uf": ["MG"] * 3})
+    estado = {"11111111000111": {"doc_status": "aprovada"},
+              "22222222000122": {"doc_leitura": {"leitura": _leitura(cartao__data_emissao="01/10/2026")}}}
+    r = doc_status.resultados(estado, dados, receita={}, avisos_docs={
+        "22222222000122": {"avisada_em": "08/12/2026 10:00", "espera": "nova_inscricao"}})
+    assert r["11111111000111"]["resultado"] == "APTO"
+    assert r["22222222000122"]["resultado"] == "APTO_COM_AJUSTES"
+    assert r["22222222000122"]["cartao_data"] is True
+    assert "aguardando nova inscrição" in r["22222222000122"]["aviso"]
+    assert r["33333333000133"]["resultado"] == "NAO_LIDA"
+    # com a Receita confirmando depois da inscrição, a mesma leitura fica APTA
+    r2 = doc_status.resultados(estado, dados, receita={"22222222000122": _rf()})
+    assert r2["22222222000122"]["resultado"] == "APTO"

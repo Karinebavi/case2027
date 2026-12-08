@@ -128,7 +128,9 @@ def _auto_atual(reg, dig):
     try:
         from leitura import regras_ia, resumo_ia
         data_env, cid = _inscricao(dig)
-        av = regras_ia.avaliar(lido["leitura"], cnpj=dig, data_inscricao=data_env, cidade_uf=cid)
+        from regras import receita  # cartão de outra data confirmado na Receita vale (08/12/2026)
+        av = regras_ia.avaliar(lido["leitura"], cnpj=dig, data_inscricao=data_env, cidade_uf=cid,
+                               receita=receita.carregar_todas().get(dig))
         return {**auto, **resumo_ia.compacto(av, lido["leitura"], {"modelo": lido.get("modelo")})}
     except Exception as erro:  # nunca derruba o quadro: fica o resumo salvo
         print(f"[documental] reaplicar regras ({type(erro).__name__})")
@@ -263,9 +265,9 @@ def _analisar(arquivos, dig, nome, progresso=None):
 # ------------------------------------------------------------------ tela
 
 def mostrar():
-    _ui.cabecalho(3, "Acompanhe quem das melhores colocadas já enviou documentos. A leitura só "
-                     "acontece quando você mandar (depois do fim das inscrições); aí você confere, "
-                     "aprova ou exclui com motivo.")
+    _ui.cabecalho(3, "Documentos de todas as inscritas não eliminadas: só quem está apta aqui ganha posição "
+                     "no Ranking. Confira, aprove (por exemplo, quando só falta a conferência da equipe) "
+                     "ou exclua com motivo.")
 
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok"):
@@ -368,7 +370,7 @@ def _metricas(linhas, f, wix_ok):
     cols = st.columns([3, 1], vertical_alignment="center")
     if wix_ok:
         cols[0].caption("Documentos do Wix ligados à inscrição pelo CNPJ (ou e-mail do responsável). "
-                        "Excluindo uma, a próxima do ranking entra no pool.")
+                        "Aprovando uma, ela ganha posição no Ranking.")
         if cols[1].button("Atualizar do Wix", icon=":material/refresh:", width="stretch"):
             _envios_wix.clear()
             st.rerun()

@@ -39,6 +39,10 @@ def _andamento():
         entrev = funil.para_entrevista(f)
         ent_ok = int((entrev["entrevista_status"] == "aprovada").sum())
         sel = int((f["Fase"] == "Selecionada").sum())
+        if "Documentos" in f.columns:  # documentos dentro do Ranking (08/12/2026): todas são lidas
+            lidas_todas = int((f["Documentos"] != "NAO_LIDA").sum())
+            return {1: f"{len(f)}", 2: f"{len(no_pool)} aptas", 3: f"{lidas_todas} de {len(f)} lidas",
+                    4: f"{interesse} com interesse", 5: f"{ent_ok} aprovadas", 6: f"{sel} de {vagas}"}
         docs = f"{doc_ok} aprovadas" if doc_ok else f"{lidas} de {len(no_pool)} lidas"
         return {1: f"{len(f)}", 2: f"{len(no_pool)} na Fase 2", 3: docs,
                 4: f"{interesse} com interesse", 5: f"{ent_ok} aprovadas", 6: f"{sel} de {vagas}"}

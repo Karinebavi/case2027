@@ -1,0 +1,73 @@
+# -*- coding: utf-8 -*-
+"""
+Resultado dos DOCUMENTOS de cada inscrita, para o Ranking (decisão da Karine, 08/12/2026):
+a Fase 2 deixou de ser uma etapa à parte — a análise documental é requisito de todas, e só
+quem está APTA nos documentos ganha posição no Ranking. As demais ficam "pendentes", com o
+motivo e a situação do aviso (e-mail/WhatsApp enviado, aguardando nova inscrição...).
+
+Resultado de cada uma (reaplicando as regras atuais à leitura guardada, como a tela Documentos):
+  APTO       -> classifica
+  AJUSTES    -> pendente (o que falta ajustar)
+  NAO_APTO   -> pendente (não apta)
+  NAO_LIDA   -> aguardando a leitura dos documentos
+Decisão manual da equipe na tela Documentos vale por cima: aprovada = APTO; excluída = NAO_APTO.
+"""
+from regras.memoria import so_digitos
+from regras.pontuacao import parse_data
+
+APTO, AJUSTES, NAO_APTO, NAO_LIDA = "APTO", "APTO_COM_AJUSTES", "NAO_APTO", "NAO_LIDA"
+ROTULO = {APTO: "Apta", AJUSTES: "Com ajustes", NAO_APTO: "Não apta", NAO_LIDA: "Não lida"}
+_ESPERA = {"resposta": "aguardando resposta", "nova_inscricao": "aguardando nova inscrição"}
+
+
+def _inscricoes(dados):
+    """cnpj -> (data de envio, cidade/UF) da inscrição mais recente."""
+    saida = {}
+    for _, r in dados.iterrows():
+        d = so_digitos(r.get("cnpj", ""))
+        cid = "/".join(str(r.get(k, "") or "").strip() for k in ("cidade", "uf") if str(r.get(k, "") or "").strip())
+        saida[d] = (parse_data(r.get("data_envio", "")), cid or None)
+    return saida
+
+
+def resultados(estado, dados, receita=None, avisos_docs=None):
+    """{cnpj: {"resultado", "motivo", "aviso"}} para todas as inscritas da base."""
+    from leitura import regras_ia
+    receita, avisos_docs = receita or {}, avisos_docs or {}
+    insc = _inscricoes(dados)
+    saida = {}
+    for d, (data_env, cid) in insc.items():
+        reg = estado.get(d) or {}
+        lido = (reg.get("doc_leitura") or {}).get("leitura")
+        motivo, pontos, cartao_data = "", [], False
+        if reg.get("doc_status") == "aprovada":
+            res, motivo = APTO, "aprovada pela equipe"
+        elif reg.get("doc_status") == "excluida":
+            res, motivo = NAO_APTO, reg.get("doc_motivo") or "excluída pela equipe"
+        elif not lido:
+            res = NAO_LIDA
+        else:
+            try:
+                av = regras_ia.avaliar(lido, cnpj=d, data_inscricao=data_env, cidade_uf=cid, receita=receita.get(d))
+                res = av["resultado"]
+                pior = [i for i in av["itens"] if i["status"] == "NAO_APTO"] or \
+                       [i for i in av["itens"] if i["status"] != "OK"]
+                motivo = "; ".join(f"{i['item']}: {i['motivo']}" for i in pior[:2])
+                # "Confira visualmente" é tarefa da equipe (olhar o documento), não da organização:
+                # fica fora do aviso; se só sobrar isso, a pendência é da equipe (aprovar em Documentos)
+                pontos = [f"{i['item']}: {i['motivo']}" for i in av["itens"] if i["status"] not in ("OK", "CONFIRA")]
+                if res == AJUSTES and not pontos:
+                    motivo = "Conferência da equipe: " + motivo
+                # cartão de outro dia: a consulta na Receita pode resolver sem reenvio
+                cartao_data = any(i["item"] == "Data de emissão" and i["status"] != "OK" for i in av["itens"])
+            except Exception as erro:  # nunca derruba o Ranking
+                print(f"[doc_status] {type(erro).__name__}")
+                res = (reg.get("doc_auto") or {}).get("resultado") or NAO_LIDA
+        a = avisos_docs.get(d) or {}
+        aviso = ""
+        if a.get("avisada_em"):
+            aviso = f"avisada em {str(a['avisada_em'])[:5]}" + \
+                    (f" · {_ESPERA[a['espera']]}" if a.get("espera") in _ESPERA else "")
+        saida[d] = {"resultado": res, "motivo": motivo, "aviso": aviso, "pontos": pontos,
+                    "cartao_data": cartao_data}
+    return saida

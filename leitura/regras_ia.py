@@ -170,7 +170,17 @@ def _cartao(L, insc):
 
     em = data(c.get("data_emissao"))
     di = insc.get("data_inscricao")
-    if em and di:
+    rf = insc.get("receita") or {}
+    rf_dia = data(rf.get("quando"))
+    # Karine (08/12/2026): cartão emitido em outro dia, mas a consulta de hoje na Receita confirma
+    # ATIVA e associação -> vale como o cartão do dia (a organização não precisa reenviar).
+    receita_ok = (str(rf.get("situacao", "")).upper().startswith("ATIVA") and rf_dia and di and rf_dia >= di
+                  and not str(rf.get("natureza_codigo", "")).startswith("2"))
+    if em and di and em != di and receita_ok:
+        itens.append(_item("cartao", "Data de emissão", OK,
+                           f"Cartão de {_br(em)}; confirmado na Receita em {_br(rf_dia)}: ATIVA "
+                           f"({rf.get('natureza') or 'associação'}).", ev))
+    elif em and di:
         st = OK if em == di else ATENCAO
         itens.append(_item("cartao", "Data de emissão", st,
                            f"Emitido em {_br(em)}" + ("" if st == OK else
@@ -316,10 +326,11 @@ def _cartorio(L, insc):
 
 # ------------------------------------------------------------------ entrada
 
-def avaliar(leitura, cnpj=None, data_inscricao=None, cidade_uf=None):
-    """leitura: o dict do leitor_ia. Devolve {itens, blocos, resultado}."""
+def avaliar(leitura, cnpj=None, data_inscricao=None, cidade_uf=None, receita=None):
+    """leitura: o dict do leitor_ia. receita: consulta do CNPJ na Receita (regras/receita.py), se houver.
+    Devolve {itens, blocos, resultado}."""
     insc = {"cnpj": cnpj, "data_inscricao": data_inscricao if isinstance(data_inscricao, dt.date)
-            else data(data_inscricao), "cidade_uf": cidade_uf}
+            else data(data_inscricao), "cidade_uf": cidade_uf, "receita": receita}
     itens = (_documentos(leitura, insc) + _cartao(leitura, insc) + _finalidade(leitura)
              + _mandato(leitura, insc) + _cartorio(leitura, insc))
     blocos = {}
