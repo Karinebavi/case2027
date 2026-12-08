@@ -350,8 +350,10 @@ def _avisar_documentos(linhas, dados):
         corpo = contato.modelo_documentos_lidos(linha["nome"], pontos, str(row.get("responsavel") or ""),
                                                 nao_apto=linha["auto"].get("resultado") == "NAO_APTO")
         extra = {"cnpj": dig, "nome": linha["nome"]}
+        zap = contato.modelo_whatsapp_documentos(linha["nome"], pontos, str(row.get("responsavel") or ""))
         _aviso.caixa_email(f"docs_{dig}", row, contato.ASSUNTO_DOCUMENTOS, corpo, feitos.get(dig),
-                           lambda aviso, d=dig: avisos.marcar("documentos", d, {**aviso, **extra}))
+                           lambda aviso, d=dig: avisos.marcar("documentos", d, {**aviso, **extra}),
+                           whatsapp=zap)
 
 
 def _metricas(linhas, f, wix_ok):

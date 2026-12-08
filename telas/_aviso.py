@@ -31,22 +31,35 @@ def titulo_espera(aviso):
     return f" · {espera.lower()} (avisada em {str(aviso.get('avisada_em', ''))[:5]})"
 
 
-def caixa_email(prefixo, linha, assunto, corpo, aviso, ao_marcar):
+def caixa_email(prefixo, linha, assunto, corpo, aviso, ao_marcar, whatsapp=None):
     """`prefixo`: único por item (chaves dos campos). `aviso`: o que já foi anotado
-    ({avisada_em, avisada_por, espera}) ou None. `ao_marcar(dados)`: grava o aviso."""
+    ({avisada_em, avisada_por, espera}) ou None. `ao_marcar(dados)`: grava o aviso.
+    `whatsapp`: texto da mensagem — se vier e a inscrição tiver celular, aparece o botão do WhatsApp
+    (abre o WhatsApp de quem clica, na conversa com o número cadastrado, com a mensagem pronta)."""
     st.divider()
-    st.markdown("**Avisar a entidade por e-mail**")
+    st.markdown("**Avisar a entidade**" if whatsapp else "**Avisar a entidade por e-mail**")
     aviso = aviso or {}
     if aviso.get("avisada_em"):
         st.caption(f"Avisada em {aviso['avisada_em']} por {aviso.get('avisada_por', '—')} · "
                    f"{ESPERAS.get(aviso.get('espera'), 'aviso enviado')}.")
     emails = emails_da_inscricao(linha)
-    if not emails:
-        st.caption("A inscrição não tem e-mail. Use o WhatsApp do responsável, na tela Selecionadas.")
+    zap = contato.numero_whatsapp(linha.get("whatsapp")) if whatsapp else ""
+    if not emails and not zap:
+        st.caption("A inscrição não tem e-mail nem celular para avisar.")
         return
-    para = st.multiselect("Para", emails, default=emails, key=f"{prefixo}_para")
-    assunto = st.text_input("Assunto", assunto, key=f"{prefixo}_assunto")
-    corpo = st.text_area("Mensagem (pode editar antes de abrir)", corpo, key=f"{prefixo}_corpo", height=300)
+    if zap:
+        st.markdown(f"**WhatsApp** · para o celular cadastrado ({linha.get('whatsapp')})")
+        msg = st.text_area("Mensagem do WhatsApp (pode editar)", whatsapp, key=f"{prefixo}_zap", height=220)
+        st.link_button("Abrir no WhatsApp", contato.link_whatsapp(zap, msg), icon=":material/chat:",
+                       type="primary", width="stretch",
+                       help="Abre o seu WhatsApp (Web ou do computador) na conversa com a organização, com a "
+                            "mensagem pronta. É só conferir e enviar.")
+    if not emails:
+        st.caption("A inscrição não tem e-mail.")
+    para = st.multiselect("Para", emails, default=emails, key=f"{prefixo}_para") if emails else []
+    assunto = st.text_input("Assunto", assunto, key=f"{prefixo}_assunto") if emails else assunto
+    corpo = st.text_area("Mensagem do e-mail (pode editar antes de abrir)", corpo, key=f"{prefixo}_corpo",
+                         height=300) if emails else corpo
     b = st.columns(2)
     outlook = contato.link_outlook(para, assunto, corpo)
     if outlook:

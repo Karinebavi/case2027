@@ -177,3 +177,26 @@ def modelo_documentos_lidos(nome, pontos, responsavel="", nao_apto=False):
         "Se algum ponto não proceder, é só nos explicar na resposta.\n\n"
         f"{ASSINATURA}"
     )
+
+
+# WhatsApp: aviso curto do problema nos documentos + reinscrição até o fim das inscrições
+PRAZO_REINSCRICAO = "15/01/2027"
+LINK_INSCRICAO = "https://www.case.org.br/inscricoes2027"
+
+
+def _sem_arquivo(ponto):
+    """Tira a referência ao arquivo/página do ponto ("(CNPJ.pdf, p. 1)"): no WhatsApp fica mais curto."""
+    import re
+    return re.sub(r"\s*\([^()]*\.(pdf|jpe?g|png|docx?|xlsx?)\b[^()]*\)", "", str(ponto), flags=re.I).strip()
+
+
+def modelo_whatsapp_documentos(nome, pontos, responsavel="", prazo=PRAZO_REINSCRICAO, link=LINK_INSCRICAO):
+    saudacao = f"Olá, {responsavel.split()[0]}!" if str(responsavel).strip() else "Olá!"
+    lista = "\n".join(f"• {_sem_arquivo(p)}" for p in pontos) or "• (nenhum ponto)"
+    return (
+        f"{saudacao} Aqui é a equipe do CASE 2027 (Instituto Imaginação).\n\n"
+        f"Conferimos os documentos da {nome} e encontramos:\n{lista}\n\n"
+        f"Se quiserem participar do CASE, vocês podem reenviar a documentação corrigida em uma nova "
+        f"inscrição até {prazo}: {link}\n"
+        "Vale a inscrição mais recente. Qualquer dúvida, é só responder esta mensagem."
+    )
