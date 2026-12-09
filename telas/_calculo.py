@@ -22,9 +22,10 @@ def _pontuar(dados, mapa, versao_anteriores=""):  # sem "_": o Streamlit precisa
 
 def processar(dados, mapa, vagas):
     """Devolve o DataFrame com nota, posição e situação de cada inscrição."""
-    from regras import anteriores, areas
+    from regras import anteriores, areas, lie
     # as listas do banco entram na chave do cache: mudou alguma, refaz a conta
-    versao = json.dumps([anteriores.carregar(), areas.carregar()], sort_keys=True, ensure_ascii=False)
+    versao = json.dumps([anteriores.carregar(), areas.carregar(), lie.decisoes()], sort_keys=True,
+                        ensure_ascii=False)
     scored = _pontuar(dados, mapa, versao)
     # Documentos são requisito (08/12/2026): só a APTA nos documentos ganha posição
     return classificacao.classificar(scored, vagas, docs=_docs(dados))

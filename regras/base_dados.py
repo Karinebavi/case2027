@@ -51,6 +51,16 @@ def carregar():
     return _vazia()
 
 
+def para_telas(df):
+    """Esconde das telas as inscrições de teste (CNPJ com todos os dígitos iguais, ex.: 00000000000000).
+    Elas continuam na base (o Wix as traria de volta), só não aparecem nem contam (09/12/2026)."""
+    if df is None or len(df) == 0 or "cnpj" not in df.columns:
+        return df
+    dig = df["cnpj"].astype(str).str.replace(r"\D", "", regex=True)
+    teste = dig.str.len().eq(14) & dig.map(lambda d: len(set(d)) == 1)
+    return df[~teste].reset_index(drop=True) if teste.any() else df
+
+
 def salvar(df):
     if nuvem.ativo():
         try:
