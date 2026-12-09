@@ -15,7 +15,7 @@ from regras import processo as proc
 
 
 def mostrar():
-    _ui.cabecalho(4, "Marque o interesse do patrocinador nas organizações da Fase 2 — direto na "
+    _ui.cabecalho(4, "Marque o interesse do patrocinador nas organizações aptas — direto na "
                      "tabela ou subindo a planilha que ele preencheu.")
 
     dados = st.session_state.get("dados")
@@ -30,12 +30,12 @@ def mostrar():
     pool = f[f["em_pool"]].sort_values("Posição")
 
     st.caption(
-        f"As **{len(pool)}** melhores do ranking vão à Fase 2. Marque na coluna **Interesse** "
-        "as que o patrocinador quer destacar (as demais seguem na documental mesmo assim)."
+        f"As **{len(pool)}** aptas do Ranking (documentos em dia). Marque na coluna **Interesse** "
+        "as que o patrocinador quer destacar (as demais seguem no processo mesmo assim)."
     )
 
     # ---------- Marcar interesse direto na tabela ----------
-    st.subheader("As organizações da Fase 2 · interesse do patrocinador")
+    st.subheader("Organizações aptas · interesse do patrocinador")
     disp = pool[["Posição", "Entidade", "Cidade", "UF", "Nota"]].copy()
     disp.insert(0, "Interesse", pool["interesse"].astype(bool).values)
     edit = st.data_editor(

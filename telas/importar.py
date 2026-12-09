@@ -35,6 +35,7 @@ def mostrar():
 
     atualizacao_automatica()
     painel_cnpj()
+    st.markdown("**Listas usadas na seleção**")
     painel_reenvios()
     painel_ja_participaram()
     painel_areas_vale()

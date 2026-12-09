@@ -183,7 +183,7 @@ def _comunicacao(f, contatos):
     )
 
     grupos = {
-        "Não passaram para a Fase 2 (abaixo do corte)": f[(~f["em_pool"]) & (f["Status"] == "Em classificação")],
+        "Sem posição (pendentes nos documentos)": f[(~f["em_pool"]) & (f["Status"] == "Em classificação")],
         "Descartadas (documental/entrevista)": funil.descartadas(f),
     }
     escolha = st.selectbox("Grupo que vai receber o retorno", list(grupos.keys()))

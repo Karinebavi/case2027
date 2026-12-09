@@ -111,12 +111,12 @@ def _paginas(L):
 
 
 def montar(nome, leitura, info=None, cnpj=None, cidade_uf=None, data_inscricao=None, data_leitura=None,
-           embutido=False):
+           embutido=False, receita=None):
     """HTML (texto) do relatório. leitura = o dict do leitor_ia guardado no processo.
     embutido=True: versão para aparecer dentro da tela (sem o rodapé e sem margens largas)."""
     info = info or {}
     L = leitura or {}
-    av = regras_ia.avaliar(L, cnpj=cnpj, data_inscricao=data_inscricao, cidade_uf=cidade_uf)
+    av = regras_ia.avaliar(L, cnpj=cnpj, data_inscricao=data_inscricao, cidade_uf=cidade_uf, receita=receita)
     rot, cls = RESULTADO[av["resultado"]]
 
     itens = []

@@ -57,6 +57,9 @@ importar.atualizar_se_antigo()  # Wix: se a última busca tem mais de 1 hora, bu
 _calculo.reler_se_preciso()
 if "dados" not in st.session_state:
     importar._carregar_base_para_sessao()
+if "vagas" not in st.session_state:  # quantidade de vagas salva no banco (vale para a equipe)
+    from regras import vagas as _vagas
+    st.session_state["vagas"] = _vagas.carregar()
 
 pagina = st.navigation({"Seleção": [PAGINAS[i] for i in range(1, 7)],
                         "Acompanhar": [PAGINAS[7]]}, position="sidebar")

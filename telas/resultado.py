@@ -149,12 +149,11 @@ def _pendentes_documentos(f, dados):
     # 1) Cartão CNPJ emitido em outro dia: a consulta na Receita (depois da inscrição) vale como o cartão
     cartao = [d for d in nomes if (docs.get(d) or {}).get("cartao_data")]
     if cartao:
-        with st.container(border=True):
+        if True:  # uma linha dentro de "A resolver" (sem caixa dentro de caixa)
             cols = st.columns([3, 1], vertical_alignment="center")
-            cols[0].markdown(f"**Cartão CNPJ de outra data · {len(cartao)}**  \n"
-                             "A consulta na Receita, feita hoje, confirma se o CNPJ está ATIVO e é de "
-                             "associação. Se estiver certo, o cartão passa a valer e, sem outra pendência, "
-                             "a organização fica Apta e ganha posição. Só o número do CNPJ é consultado.")
+            cols[0].markdown(f":material/badge: **Cartão CNPJ de outra data · {len(cartao)}**  \n"
+                             "A consulta na Receita vale como cartão novo: ATIVA e associação, a organização "
+                             "fica Apta (se não houver outra pendência).")
             if cols[1].button("Consultar na Receita", icon=":material/travel_explore:", width="stretch",
                               key="consultar_receita"):
                 with st.spinner(f"Consultando {len(cartao)} CNPJ na Receita..."):
@@ -167,7 +166,16 @@ def _pendentes_documentos(f, dados):
             if st.session_state.get("receita_msg"):
                 st.caption(st.session_state["receita_msg"])
 
-    # 2) Aviso por e-mail/WhatsApp com o que falta (e o prazo da nova inscrição)
+    # 2) Só falta a equipe olhar o documento ("confira visualmente"): aprovar em Documentos
+    equipe = [d for d in nomes if str((docs.get(d) or {}).get("motivo", "")).startswith("Conferência da equipe")]
+    if equipe:
+        cols = st.columns([3, 1], vertical_alignment="center")
+        cols[0].markdown(f":material/visibility: **Só falta a equipe conferir · {len(equipe)}**  \n"
+                         "Um número de carimbo ou de registro pouco nítido. Confira o documento e aprove.")
+        if (_ui.PAGINAS or {}).get(3) is not None:
+            cols[1].page_link(_ui.PAGINAS[3], label="Abrir Documentos", icon=":material/folder_open:")
+
+    # 3) Aviso por e-mail/WhatsApp com o que falta (e o prazo da nova inscrição)
     com_pontos = [d for d in nomes if (docs.get(d) or {}).get("pontos")]
     if not com_pontos:
         return
@@ -209,7 +217,9 @@ def mostrar():
         return
 
     mapa = st.session_state["mapa"]
-    st.session_state.setdefault("vagas", 10)
+    if "vagas" not in st.session_state:
+        from regras import vagas as _vagas
+        st.session_state["vagas"] = _vagas.carregar()
     vagas = int(st.session_state["vagas"])
     pool_size = int(st.session_state.get("pool_fase2", 30))  # sem efeito com os documentos no Ranking
 
@@ -242,9 +252,11 @@ def mostrar():
     c[4].metric("Com problema", int(((f["Problemas"] != "") & ~eliminada).sum()),
                 help="Não eliminadas, mas com algo a conferir: CNPJ inválido ou repetido, campo em branco, "
                      "pergunta não respondida, respostas que não combinam.")
-    _respostas_que_nao_combinam(dados, f)
-    if com_docs:
-        _pendentes_documentos(f, dados)
+    with st.container(border=True):
+        st.markdown("**A resolver**")
+        _respostas_que_nao_combinam(dados, f)
+        if com_docs:
+            _pendentes_documentos(f, dados)
 
     # ----------------------- controles -----------------------
     with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
@@ -261,9 +273,16 @@ def mostrar():
             situacoes = st.multiselect("Situação", SITUACOES, placeholder="Todas")
             regioes = st.multiselect("Região", sorted(r for r in f["Região"].unique() if r), placeholder="Todas")
             cidades = st.multiselect("Cidade", sorted(c for c in f["Cidade"].unique() if c), placeholder="Todas")
-        with st.popover("Ajustar corte", icon=":material/tune:"):
-            st.number_input("Vagas finais", min_value=1, step=1, key="vagas",
-                            help="Meta ao final de todo o processo.")
+        with st.popover(f"Vagas: {vagas}", icon=":material/tune:"):
+            novo = st.number_input("Quantas vagas", min_value=1, step=1, value=vagas, key="vagas_campo",
+                                   help="Quantas organizações ficam como Classificada (as demais aptas ficam "
+                                        "na fila). Fica salvo para toda a equipe.")
+            if st.button("Salvar vagas", icon=":material/save:", disabled=int(novo) == vagas,
+                         key="vagas_salvar"):
+                from regras import vagas as _vagas
+                st.session_state["vagas"] = _vagas.salvar(novo, quem=st.session_state.get("usuario", ""))
+                st.toast(f"Vagas salvas: {int(novo)}.", icon=":material/check:")
+                st.rerun()
         st.download_button("Planilha", exportacao.montar_planilha(f, vagas), "pontuacao_case2027.xlsx",
                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                            icon=":material/download:",
@@ -294,16 +313,17 @@ def mostrar():
         vista = vista[vista["Status"] == "Eliminada"]
 
     n_vale = int(f["Área Vale"].fillna(False).astype(bool).sum()) if "Área Vale" in f.columns else 0
-    st.caption(f"{len(vista)} de {total} inscrições · {n_vale} em áreas da Vale (coluna Vale, em laranja). "
-               "Só quem está APTA nos documentos tem posição; as pendentes vêm depois, com o que falta e o "
-               "aviso enviado (colunas Documentos e Pendência). A coluna Problemas junta o que há para conferir "
-               "nas respostas. Clique numa linha para a ficha; marque duas ou mais para comparar.")
+    st.caption(f"{len(vista)} de {total} inscrições · {n_vale} em áreas da Vale (em laranja) · só a apta nos "
+               "documentos tem posição · clique numa linha para a ficha; em duas ou mais, para comparar.")
 
     disp = vista.copy()
     if com_docs:
         disp["Documentos"] = disp["Documentos"].map(lambda r: DOC_ROTULO.get(r, ""))
-        disp["Pendência"] = [" · ".join(x for x in [str(m or "") if s in PENDENTES else "", str(a or "")] if x)
-                             for s, m, a in zip(disp["Situação"], disp["Docs motivo"], disp["Aviso"])]
+        receita_col = disp["Cartão Receita"] if "Cartão Receita" in disp.columns else [""] * len(disp)
+        disp["Pendência"] = [" · ".join(x for x in [str(m or "") if s in PENDENTES else "", str(a or ""),
+                                                  str(cr or "")] if x)
+                             for s, m, a, cr in zip(disp["Situação"], disp["Docs motivo"], disp["Aviso"],
+                                                    receita_col)]
     else:
         disp["Documentos"], disp["Pendência"] = "", ""
     resp_cols, pts_cols, nao_reconhecida = [], [], {}
@@ -389,10 +409,8 @@ def mostrar():
     sel = st.dataframe(estilo, width="stretch", hide_index=True, height=altura, column_config=col_cfg,
                        on_select="rerun", selection_mode="multi-row", key="ranking_tabela")
     if todas_resp:
-        st.caption("As perguntas seguem a numeração do formulário. Nas que valem nota (21, 22, 24 a 28), "
-                   "a coluna “pontos” vem logo ANTES da resposta, com o mesmo número: “21 · pontos” é a nota "
-                   "da resposta 21, de 0 a 10. "
-                   "Em vermelho: resposta que a régua não reconhece (pontuou 0) — confira no formulário do Wix.")
+        st.caption("Perguntas na numeração do formulário · “21 · pontos” é a nota da resposta 21 (0 a 10) · "
+                   "em vermelho: resposta que a régua não reconhece (confira no Wix).")
 
     # ----------------------- ficha (1 linha) ou comparação (2+) -----------------------
     linhas = sel.selection.rows if sel else []

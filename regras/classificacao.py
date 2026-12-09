@@ -27,6 +27,7 @@ def classificar(scored, vagas, docs=None):
         df["Documentos"] = res
         df["Docs motivo"] = dig.map(lambda d: (docs.get(d) or {}).get("motivo", ""))
         df["Aviso"] = dig.map(lambda d: (docs.get(d) or {}).get("aviso", ""))
+        df["Cartão Receita"] = dig.map(lambda d: (docs.get(d) or {}).get("cartao_receita", ""))
 
     def chave(i):
         d = pont.parse_data(df.loc[i, "_data_fundacao"]) or date.max
