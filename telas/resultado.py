@@ -140,71 +140,85 @@ _DECIDIR, _ACEITAR, _MANTER, _INFO = "A decidir", "Aceitar sugestão", "Manter r
 
 
 def _sugestoes(dados, f):
-    """Segunda tabela do Ranking (pedido da Karine, 09/12/2026): o que o sistema identificou nas respostas,
-    cruzando com a LIE federal (pelo CNPJ), com a sugestão e o efeito na nota. A equipe decide só onde a
-    nota muda (pergunta 22); o resto é informativo. Eliminadas ficam fora."""
+    """Segunda tabela do Ranking (pedido da Karine, 09/12/2026): uma linha por organização com o que ela
+    MARCOU (21, 22 e 23), o que a LIE federal mostra pelo CNPJ, a sugestão e o efeito na nota. A equipe
+    decide só onde a nota muda (pergunta 22); o resto é informativo. Eliminadas ficam fora."""
     from regras import lie
     base = lie.carregar()
     elim = {so_digitos(c) for c, s in zip(f["CNPJ"], f["Status"]) if s == "Eliminada"}
-    vivas = [r for _, r in dados.iterrows() if so_digitos(r.get("cnpj", "")) not in elim]
-    linhas = [{"cnpj": so_digitos(r.get("cnpj", "")), "nome": str(r.get("nome_entidade") or "").strip(),
-               "p19": r.get("p19", ""), "p20_lie": r.get("p20_lie", "")} for r in vivas]
+    vivas = {so_digitos(r.get("cnpj", "")): r for _, r in dados.iterrows()
+             if so_digitos(r.get("cnpj", "")) not in elim}
+    linhas = [{"cnpj": d, "nome": str(r.get("nome_entidade") or "").strip(), "p19": r.get("p19", ""),
+               "p20_lie": r.get("p20_lie", "")} for d, r in vivas.items()]
     nao_conf, diverge = lie.conferir(linhas, base)
-    sug = []
+    por_org = {}
+
+    def item(d):
+        if d not in por_org:
+            r = vivas[d]
+            i = lie.info(d, base)
+            por_org[d] = {"_cnpj": d, "_decide": False, "Organização": str(r.get("nome_entidade") or "").strip(),
+                          "22 · executou": str(r.get("p19") or "").strip() or "—",
+                          "23 · situação na LIE": str(r.get("p20_lie") or "").strip() or "—",
+                          "Na LIE federal": lie.resumo_texto(i) + (f" (nº {i['numeros']})" if i["numeros"] else ""),
+                          "_sug": [], "Nota da 22": "não muda", "Decisão": _INFO,
+                          "21 · elaborou": str(r.get("p18") or "").strip() or "—"}
+        return por_org[d]
+
     for x in nao_conf:
-        p22 = str(x["p19"] or "").strip()
+        o = item(x["cnpj"])
+        p22 = o["22 · executou"]
         n = pontuacao._conta_mecanismos(p22)
         com, sem = pontuacao._nota_mecanismo(n), pontuacao._nota_mecanismo(max(n - 1, 0))
-        muda = "Esporte" in p22 and com != sem
-        sug.append({"_cnpj": x["cnpj"], "_decide": muda, "Organização": x["nome"], "Pergunta": "22",
-                    "Resposta": p22 or "—", "O que encontramos": f"LIE federal: {x['texto']}",
-                    "Sugestão": "Tirar a LIE da 22 (pode ser lei estadual: confirme)" if "Esporte" in p22
-                    else "Conferir a 23 (diz que executou)",
-                    "Nota da 22": f"{com} → {sem}" if muda else "não muda",
-                    "Decisão": ({True: _MANTER, False: _ACEITAR}.get(x["decisao"], _DECIDIR) if muda else _INFO)})
+        if "Esporte" in p22:
+            o["_sug"].append("Tirar a LIE da 22 (pode ser lei estadual: confirme)")
+            if com != sem:
+                o.update({"_decide": True, "Nota da 22": f"{com} → {sem}",
+                          "Decisão": {True: _MANTER, False: _ACEITAR}.get(x["decisao"], _DECIDIR)})
+        else:
+            o["_sug"].append("Conferir a 23: diz que executou e a LIE não mostra")
     for x in diverge:
-        sug.append({"_cnpj": x["cnpj"], "_decide": False, "Organização": x["nome"], "Pergunta": "23",
-                    "Resposta": str(x["p20_lie"] or "").strip(), "O que encontramos": f"LIE federal: {x['texto']}",
-                    "Sugestão": "Corrigir a 23: a organização tem projeto na LIE", "Nota da 22": "não muda",
-                    "Decisão": _INFO})
-    for r in vivas:
-        problemas = coerencia.checar(r)
-        if problemas:
-            sug.append({"_cnpj": so_digitos(r.get("cnpj", "")), "_decide": False,
-                        "Organização": str(r.get("nome_entidade") or "").strip(), "Pergunta": "21/22 × 23",
-                        "Resposta": "; ".join(problemas), "O que encontramos": "as respostas não combinam entre si",
-                        "Sugestão": "Pedir confirmação à organização (aviso em “A resolver”)",
-                        "Nota da 22": "não muda", "Decisão": _INFO})
-    if not sug:
+        item(x["cnpj"])["_sug"].append("Corrigir a 23: tem projeto na LIE")
+    for d, r in vivas.items():
+        if coerencia.checar(r):
+            n = " e ".join(coerencia.perguntas_marcadas(r))
+            item(d)["_sug"].append(f"Confirmar com a organização: {n} marca(m) a LIE e a 23 diz que não tem projeto")
+    if not por_org:
         return
-    tab = pd.DataFrame(sug).sort_values(["_decide", "Organização"], ascending=[False, True]).reset_index(drop=True)
+    tab = pd.DataFrame(por_org.values())
+    tab["Sugestão"] = tab["_sug"].map(" · ".join)
+    tab = tab.sort_values(["_decide", "Organização"], ascending=[False, True]).reset_index(drop=True)
     a_decidir = int((tab["Decisão"] == _DECIDIR).sum())
     st.subheader(f"Sugestões de mudanças · {len(tab)}" + (f" · {a_decidir} a decidir" if a_decidir else ""))
     fontes = base.get("fontes", {})
-    st.caption("O que o sistema identificou nas respostas das não eliminadas. LIE federal pelo CNPJ: aprovados até "
+    st.caption("Uma linha por organização (não eliminadas), com o que ela marcou. LIE federal pelo CNPJ: aprovados até "
                f"{fontes.get('aptos_ate', '?')}, captação até {fontes.get('doacoes_ate', '?')} (o painel oficial "
                "parou nessa data). Só a pergunta 22 muda a nota: escolha “Aceitar sugestão” (tira a LIE) ou "
-               "“Manter resposta”; sem escolha, vale a resposta da organização.")
-    vis = tab[["Organização", "Pergunta", "Sugestão", "Nota da 22", "Decisão", "Resposta", "O que encontramos"]]
+               "“Manter resposta”; sem escolha, vale a resposta da organização. Passe o mouse num texto cortado "
+               "para ler inteiro.")
+    cols = ["Organização", "22 · executou", "23 · situação na LIE", "Na LIE federal", "Sugestão", "Nota da 22",
+            "Decisão", "21 · elaborou"]
+    vis = tab[cols]
+    largo = {c: st.column_config.TextColumn(c, width="large") for c in
+             ("22 · executou", "23 · situação na LIE", "Sugestão", "21 · elaborou")}
     editado = st.data_editor(
         vis, hide_index=True, width="stretch", key="sugestoes_tabela",
-        height=min(36 * (len(vis) + 1) + 4, 520),
-        disabled=[c for c in vis.columns if c != "Decisão"],
-        column_config={"Decisão": st.column_config.SelectboxColumn(
-            "Decisão", options=[_DECIDIR, _ACEITAR, _MANTER, _INFO], required=True, width="small",
-            help="Só vale nas linhas da pergunta 22 que mudam a nota."),
-            "Pergunta": st.column_config.TextColumn("Pergunta", width="small"),
-            "Organização": st.column_config.TextColumn("Organização", width="medium", pinned=True),
-            "Sugestão": st.column_config.TextColumn("Sugestão", width="medium"),
-            "Nota da 22": st.column_config.TextColumn("Nota da 22", width="small")})
+        height=min(36 * (len(vis) + 1) + 4, 420),
+        disabled=[c for c in cols if c != "Decisão"],
+        column_config={**largo,
+                       "Organização": st.column_config.TextColumn("Organização", width="medium", pinned=True),
+                       "Na LIE federal": st.column_config.TextColumn("Na LIE federal", width="medium"),
+                       "Nota da 22": st.column_config.TextColumn("Nota da 22", width="small"),
+                       "Decisão": st.column_config.SelectboxColumn(
+                           "Decisão", options=[_DECIDIR, _ACEITAR, _MANTER, _INFO], required=True, width="small",
+                           help="Só vale nas linhas em que a nota da 22 muda.")})
     mudou = False
     for i in tab.index:
         novo, antigo = editado.at[i, "Decisão"], tab.at[i, "Decisão"]
         if novo == antigo or not tab.at[i, "_decide"] or novo == _INFO:
             continue
-        from regras import lie as _lie
-        _lie.decidir(tab.at[i, "_cnpj"], {_ACEITAR: False, _MANTER: True}.get(novo),
-                     quem=st.session_state.get("usuario", ""))
+        lie.decidir(tab.at[i, "_cnpj"], {_ACEITAR: False, _MANTER: True}.get(novo),
+                    quem=st.session_state.get("usuario", ""))
         mudou = True
     if mudou:
         st.toast("Decisão salva. A nota foi refeita.")
@@ -389,7 +403,8 @@ def mostrar():
 
     n_vale = int(f["Área Vale"].fillna(False).astype(bool).sum()) if "Área Vale" in f.columns else 0
     st.caption(f"{len(vista)} de {total} inscrições · {n_vale} em áreas da Vale (em laranja) · só a apta nos "
-               "documentos tem posição · clique numa linha para a ficha; em duas ou mais, para comparar.")
+               "documentos tem posição · clique numa linha para a ficha; em duas ou mais, para comparar · role "
+               "dentro da tabela (o título das colunas fica fixo) ou abra em tela cheia no canto dela.")
 
     disp = vista.copy()
     if com_docs:
@@ -480,7 +495,8 @@ def mostrar():
                                                            help="Pontos que esta resposta deu (de 0 a 10).")
         else:
             col_cfg[rot] = st.column_config.TextColumn(rot, width="medium")
-    altura = min(36 * (len(disp) + 1) + 4, 640)
+    # cabe na tela de um notebook: a rolagem fica dentro da tabela e o título das colunas não some
+    altura = min(36 * (len(disp) + 1) + 4, 500)
     sel = st.dataframe(estilo, width="stretch", hide_index=True, height=altura, column_config=col_cfg,
                        on_select="rerun", selection_mode="multi-row", key="ranking_tabela")
     if todas_resp:
