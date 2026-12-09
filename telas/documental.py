@@ -214,9 +214,10 @@ def _relatorio(reg, dig, nome, insc=None, embutido=False):
         return None
     from leitura import relatorio
     data_env, cid = insc if insc is not None else _inscricao(dig)
+    from regras import receita
     return relatorio.montar(nome, lido["leitura"], {"modelo": lido.get("modelo")}, cnpj=_cnpj_fmt(dig),
                             cidade_uf=cid, data_inscricao=data_env, data_leitura=lido.get("data"),
-                            embutido=embutido)
+                            embutido=embutido, receita=receita.carregar_todas().get(so_digitos(dig)))
 
 
 def _cnpj_fmt(dig):
@@ -280,7 +281,7 @@ def mostrar():
     f = _calculo.funil_df(dados, mapa, vagas, pool_size)
     pool = funil.pool_documental(f)
     if len(pool) == 0:
-        st.info("Nenhuma organização no pool. Confira o ranking na aba Resultado.")
+        st.info("Nenhuma organização na análise. Confira o Ranking.")
         _banco_descartadas(f)
         return
 
@@ -306,8 +307,8 @@ def mostrar():
 
     _metricas(linhas, f, wix_ok)
     _lote(linhas, estado)
-    _avisar_documentos(linhas, dados)
     _baixar_todos(linhas, estado)
+    st.caption("Os avisos às pendentes (e-mail e WhatsApp) ficam no Ranking, em \"A resolver\".")
 
     dig = _quadro(linhas)
     if dig:
@@ -361,10 +362,11 @@ def _avisar_documentos(linhas, dados):
 def _metricas(linhas, f, wix_ok):
     com_docs = sum(1 for l in linhas if l["envio"] or (l["auto"] and l["auto"].get("origem") == "manual"))
     c = st.columns(4)
-    c[0].metric("No pool", len(linhas))
+    c[0].metric("Inscritas na análise", len(linhas),
+                help="Todas as não eliminadas: a análise dos documentos vale para todas.")
     c[1].metric("Com documentos", com_docs,
                 help="Documentos encontrados no Wix (pelo CNPJ, e-mail ou nome completo) ou enviados à mão.")
-    c[2].metric("Já analisadas", sum(1 for l in linhas if l["auto"]))
+    c[2].metric("Lidas", sum(1 for l in linhas if l["auto"]))
     c[3].metric("Aprovadas / excluídas",
                 f"{sum(1 for l in linhas if l['status'] == 'aprovada')} / {int((f['doc_status'] == 'excluida').sum())}")
     cols = st.columns([3, 1], vertical_alignment="center")
@@ -422,16 +424,16 @@ def _lote(linhas, estado):
     """Leitura dos documentos — SÓ quando a Karine liberar e mandar (nunca sozinha):
     escolhe quantas (as mais bem colocadas primeiro) e vê o custo antes."""
     pend = sorted((l for l in linhas if l["precisa"]), key=lambda l: l["pos"])
-    with st.container(border=True):
-        st.markdown("**Leitura dos documentos**")
+    with st.expander(f"Leitura pela IA (API, com custo) · {len(pend)} com documentos novos a ler",
+                     icon=":material/smart_toy:"):
         if not _trava():
             if pend:
-                st.caption(f"{len(pend)} entidade(s) do pool já enviaram documentos e esperam a liberação.")
+                st.caption(f"{len(pend)} entidade(s) já enviaram documentos e esperam a liberação.")
             return
         if not pend:
-            st.caption("Nenhuma entidade do pool com documentos esperando leitura.")
+            st.caption("Nenhuma entidade com documentos esperando leitura.")
             return
-        st.caption(f"{len(pend)} entidade(s) do pool com documentos ainda não lidos pela IA (nunca lidos, "
+        st.caption(f"{len(pend)} entidade(s) com documentos ainda não lidos pela IA (nunca lidos, "
                    "lidos só pela leitura antiga ou que mandaram arquivos novos). A leitura só acontece "
                    "quando você mandar.")
         if dt.date.today() <= _FIM_INSCRICOES:
@@ -561,7 +563,7 @@ def _lote_antigo(pend, estado, prefixo=""):
 def _quadro(linhas):
     """Quadro do pool com um quadradinho colorido por documento. Devolve o CNPJ
     (dígitos) da linha escolhida, ou None."""
-    df = pd.DataFrame([{"Pool": l["pos"], "Entidade": l["nome"], "Nota": l["nota"],
+    df = pd.DataFrame([{"Nº": l["pos"], "Entidade": l["nome"], "Nota": l["nota"],
                         "Documentos": l["docs"][0], "Cartão": l["cartao"][0], "Estatuto": l["estatuto"][0],
                         "Ata": l["ata"][0], "Situação": l["situacao"]} for l in linhas])
     cores = pd.DataFrame([{"Documentos": l["docs"][1], "Cartão": l["cartao"][1], "Estatuto": l["estatuto"][1],
@@ -571,7 +573,7 @@ def _quadro(linhas):
     def _pinta(col):
         return [f"background-color:{tema.COR_STATUS[c][0]};color:{tema.COR_STATUS[c][1]}" for c in cores[col.name]]
 
-    st.subheader("Quadro do pool")
+    st.subheader("Quadro das inscritas")
     st.caption("Verde = conforme · amarelo = conferir · vermelho = não atende · cinza = sem documento ou "
                "ainda não analisada. Cartão mostra o tempo de funcionamento; Estatuto, o artigo do esporte.")
     versao = st.session_state.get("_quadro_v", 0)
@@ -579,7 +581,7 @@ def _quadro(linhas):
         df.style.apply(_pinta, subset=list(cores.columns)),
         hide_index=True, width="stretch", height=min(36 * (len(df) + 1) + 4, 1110),
         on_select="rerun", selection_mode="single-row", key=f"quadro_doc_{versao}",
-        column_config={"Pool": st.column_config.NumberColumn("Pool", width="small"),
+        column_config={"Nº": st.column_config.NumberColumn("Nº", width="small", help="Aptas primeiro (pela posição), depois as pendentes (pela nota)."),
                        "Nota": st.column_config.NumberColumn("Nota", width="small"),
                        "Entidade": st.column_config.TextColumn("Entidade", width="large")},
     )
@@ -591,6 +593,24 @@ def _quadro(linhas):
 
 
 # ------------------------------------------------------------------ detalhe
+
+def _cartao_novo(dig, nome):
+    """Cartão CNPJ enviado com outra data: mostra que o sistema tirou um novo na Receita (e o comprovante)."""
+    from regras import receita
+    consulta = receita.carregar_todas().get(so_digitos(dig))
+    if not consulta:
+        return
+    c = st.columns([4, 1], vertical_alignment="center")
+    c[0].success(receita.resumo(consulta) + ". Vale no lugar do cartão enviado com outra data.",
+                 icon=":material/verified:")
+    try:
+        c[1].download_button("Ver cartão novo", receita.comprovante_pdf(dig, consulta, nome),
+                             f"cartao_cnpj_receita_{so_digitos(dig)}.pdf", "application/pdf",
+                             icon=":material/picture_as_pdf:", key=f"cartao_novo_{dig}", on_click="ignore",
+                             width="stretch", help="Comprovante da consulta na Receita (PDF).")
+    except Exception as erro:  # sem a fonte do PDF: fica só o aviso
+        print(f"[documental] comprovante ({type(erro).__name__})")
+
 
 def _detalhe(f, linha, estado, contatos):
     dig = linha["dig"]
@@ -611,8 +631,10 @@ def _detalhe(f, linha, estado, contatos):
             origem = f"enviados à mão em {auto.get('data', '—')}"
         else:
             origem = "não encontrados no Wix"
-        st.caption(f"Nota {int(r['Nota'])} · posição {int(r['Posição'])} · {_md(r['Cidade'])}/{r['UF']} · "
+        pos = f"posição {int(r['Posição'])}" if pd.notna(r['Posição']) else "sem posição (pendente)"
+        st.caption(f"Nota {int(r['Nota'])} · {pos} · {_md(r['Cidade'])}/{r['UF']} · "
                    f"documentos {origem}" + (f" · analisados em {auto.get('data')}" if auto else ""))
+        _cartao_novo(dig, r["Entidade"])
 
         teste = st.session_state.get(f"_teste_{dig}")
         if teste:
@@ -729,7 +751,7 @@ def _acoes(r, reg, auto, emails, dig):
                 reg["doc_status"] = "excluida"
                 reg["doc_motivo"] = motivo.strip()
                 st.session_state.pop("_doc_sel", None)
-                _salvar_e_recarregar("Excluída. A próxima do ranking entrou automaticamente no pool.")
+                _salvar_e_recarregar("Excluída. Ela sai do Ranking com o motivo.")
 
 
 def _documentos(dig, r, linha, reg):
@@ -853,18 +875,37 @@ def _render_pagina(pdf_bytes, pagina, dpi=130):
             pass
 
 
+_GIROS = {"Normal": 0, "90° direita": 90, "De cabeça para baixo": 180, "90° esquerda": 270}
+
+
+def _girar(img_bytes, graus):
+    """Gira a imagem no sentido horário (só para ver; o arquivo original não muda)."""
+    if not graus:
+        return img_bytes
+    import io as _io
+    from PIL import Image
+    img = Image.open(_io.BytesIO(img_bytes)).rotate(-graus, expand=True)
+    buf = _io.BytesIO()
+    img.convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
+
+
 def _visualizar(arquivos, dig):
     """Pré-visualização do documento escolhido (PDF página a página, ou a foto)."""
     todos = [(n, b) for lst in arquivos.values() for n, b in lst]
     if not todos:
         return
     nomes = [n for n, _ in todos]
-    escolha = st.selectbox("Documento", nomes, key=f"verpdf_{dig}")
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        escolha = st.selectbox("Documento", nomes, key=f"verpdf_{dig}")
+        # documento enviado de lado ou de cabeça para baixo: girar só a visualização
+        giro = st.segmented_control("Girar página", list(_GIROS), default="Normal",
+                                    key=f"vergiro_{dig}_{escolha}") or "Normal"
     dados = next((b for n, b in todos if n == escolha), None)
     if not dados:
         return
     if texto_mod._eh_imagem(dados):
-        st.image(dados, width="stretch")
+        st.image(_girar(dados, _GIROS[giro]), width="stretch")
         st.caption(escolha)
         return
     try:
@@ -873,7 +914,7 @@ def _visualizar(arquivos, dig):
         if total > 1:
             pagina = st.slider("Página", 1, total, min(pagina, total), key=f"verpg_{dig}")
             png, total = _render_pagina(dados, pagina)
-        st.image(png, width="stretch")
+        st.image(_girar(png, _GIROS[giro]), width="stretch")
         st.caption(f"{escolha} — página {min(pagina, total)} de {total}")
     except Exception:
         st.caption("Não consegui pré-visualizar este arquivo.")

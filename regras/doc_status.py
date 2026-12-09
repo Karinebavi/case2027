@@ -39,7 +39,7 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
     for d, (data_env, cid) in insc.items():
         reg = estado.get(d) or {}
         lido = (reg.get("doc_leitura") or {}).get("leitura")
-        motivo, pontos, cartao_data = "", [], False
+        motivo, pontos, cartao_data, cartao_receita = "", [], False, ""
         if reg.get("doc_status") == "aprovada":
             res, motivo = APTO, "aprovada pela equipe"
         elif reg.get("doc_status") == "excluida":
@@ -60,6 +60,9 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
                     motivo = "Conferência da equipe: " + motivo
                 # cartão de outro dia: a consulta na Receita pode resolver sem reenvio
                 cartao_data = any(i["item"] == "Data de emissão" and i["status"] != "OK" for i in av["itens"])
+                # cartão de outra data resolvido pela consulta na Receita ("tiramos um novo")
+                if any("confirmado na Receita" in i["motivo"] for i in av["itens"]):
+                    cartao_receita = f"Cartão novo tirado na Receita em {(receita.get(d) or {}).get('quando', '')}"
             except Exception as erro:  # nunca derruba o Ranking
                 print(f"[doc_status] {type(erro).__name__}")
                 res = (reg.get("doc_auto") or {}).get("resultado") or NAO_LIDA
@@ -69,5 +72,5 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
             aviso = f"avisada em {str(a['avisada_em'])[:5]}" + \
                     (f" · {_ESPERA[a['espera']]}" if a.get("espera") in _ESPERA else "")
         saida[d] = {"resultado": res, "motivo": motivo, "aviso": aviso, "pontos": pontos,
-                    "cartao_data": cartao_data}
+                    "cartao_data": cartao_data, "cartao_receita": cartao_receita}
     return saida

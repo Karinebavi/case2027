@@ -140,9 +140,9 @@ def ficha(df, entidade, dados=None, mapa=None):
         # Fase 1 não exclui nem zera: a pendência é só um aviso para o mentor.
         if r.get("Status") == "Eliminada":
             st.error(f"**Eliminada na Etapa 1** (Regulamento 8.1): {motivo}. A nota aparece, mas a entidade "
-                     "fica fora do ranking e da Fase 2.")
+                     "fica fora do ranking.")
         else:
-            st.warning(f"**Atenção:** {motivo}. Confira na Fase 2 (documentos).")
+            st.warning(f"**Atenção:** {motivo}. Confira na tela Documentos.")
 
     _experiencia_esportiva(dados, r.get("CNPJ", ""))
 
