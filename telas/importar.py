@@ -19,7 +19,7 @@ from telas import _ui
 
 def _carregar_base_para_sessao():
     """Garante que a base acumulada esteja carregada na sessão."""
-    base = base_dados.carregar()
+    base = base_dados.para_telas(base_dados.carregar())
     st.session_state["dados"] = base
     st.session_state["mapa"] = normalizacao.mapa_identidade()
     st.session_state["mapa_ok"] = len(base) > 0
@@ -131,7 +131,7 @@ def _processar_df(novo, origem, sufixo):
         nuvem.registrar("importar", {
             "origem": origem, "linhas_no_arquivo": len(novo),
             "novas": len(cnpjs_novos), "atualizadas": n_atualizados, "total_base": len(final)})
-        st.session_state["dados"] = final
+        st.session_state["dados"] = base_dados.para_telas(final)
         st.session_state["mapa"] = normalizacao.mapa_identidade()
         st.session_state["mapa_ok"] = len(final) > 0
         st.session_state["novos_cnpjs"] = cnpjs_novos
@@ -224,7 +224,7 @@ def atualizacao_automatica():
                 r = atualizacao.atualizar(origem=nuvem.quem())
             if r.get("ok"):
                 if r.get("novas") or r.get("atualizadas"):
-                    st.session_state["dados"] = base_dados.carregar()
+                    st.session_state["dados"] = base_dados.para_telas(base_dados.carregar())
                     st.session_state["mapa"] = normalizacao.mapa_identidade()
                     st.session_state["mapa_ok"] = len(st.session_state["dados"]) > 0
                     st.session_state["novos_cnpjs"] = set(r.get("cnpjs_novos") or [])
@@ -383,7 +383,7 @@ def painel_cnpj():
                         st.warning("Esse CNPJ não existe (dígito verificador errado). Confira o número.")
                     else:
                         cnpj.corrigir(k, novo, nuvem.quem())
-                        st.session_state["dados"] = base_dados.carregar()
+                        st.session_state["dados"] = base_dados.para_telas(base_dados.carregar())
                         for chave in ("_cnpj_diags", "processo"):
                             st.session_state.pop(chave, None)
                         st.cache_data.clear()

@@ -233,6 +233,8 @@ def calcular(dados, mapa, hoje=None):
     ref = hoje or date.today()
     ja_participaram = anteriores.carregar()  # lista do banco (vazia sem banco/testes)
     areas_vale = areas.carregar()            # cidades da Vale: só destaque, não muda a nota
+    from regras import lie
+    decisoes_lie = lie.decisoes()            # equipe decidiu não pontuar a LIE na 22 (09/12/2026)
     linhas = []
     for _, row in dados.iterrows():
         def g(chave):  # usada só nesta volta do laço
@@ -240,7 +242,10 @@ def calcular(dados, mapa, hoje=None):
             return row.get(col, "") if col else ""  # noqa: B023
 
         n_elab = _conta_mecanismos(g("p18"))
-        n_exec = _conta_mecanismos(g("p19"))
+        p22 = _txt(g("p19"))
+        if not lie.pontuar_lie_na_22(g("cnpj"), decisoes_lie):
+            p22 = p22.replace("Esporte", "")  # a equipe não confirmou a execução na LIE
+        n_exec = _conta_mecanismos(p22)
         b1 = _nota_mecanismo(n_elab)
         b2 = _nota_mecanismo(n_exec)
         b3 = EQUIPE.get(_txt(g("p21")).strip(), 0)
