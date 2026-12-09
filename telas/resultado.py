@@ -7,9 +7,10 @@ UMA lista só: todas as organizações, com a nota, a situação, TODOS os probl
 todas as respostas do formulário — para ver por que uma subiu e outra não.
 
 - Eliminada (Regulamento 8.1): respondeu "Não" numa das perguntas 14 a 19 ou abriu o
-  CNPJ depois de 01/03/2026. Continua visível, com a nota e o motivo, sem posição e
-  fora da Fase 2.
-- As mais bem colocadas (padrão 30) vão à Fase 2 (documentos); a meta são as VAGAS.
+  CNPJ depois de 01/03/2026. Continua visível, com a nota e o motivo, sem posição.
+- Documentos (desde 08/12/2026 não há mais Fase 2 separada): a análise documental é requisito
+  de todas e entra aqui. Só a APTA nos documentos ganha posição; as demais ficam "Pendente
+  (documentos)" ou "Aguardando leitura", com o motivo e o aviso (e-mail/WhatsApp) na linha.
 - Clicando em UMA linha: a ficha completa. Em DUAS ou mais: comparação lado a lado.
 """
 import pandas as pd
@@ -28,8 +29,17 @@ def _conferencia(dados, mapa):
     return pontuacao.conferencia(dados, mapa)
 
 
-SITUACOES = ["Classificada", "Fila de espera", "Eliminada"]
+PENDENTES = ["Pendente (documentos)", "Aguardando leitura"]
+SITUACOES = ["Classificada", "Fila de espera"] + PENDENTES + ["Eliminada"]
 CORES_SITUACAO = {k: f"background-color:{bg};color:{fg}" for k, (bg, fg) in tema.SEMAFORO.items()}
+CORES_SITUACAO.update({"Pendente (documentos)": "background-color:#FDEBD3;color:#8A4B08",
+                       "Aguardando leitura": "background-color:#ECECEC;color:#555555"})
+# Resultado da análise documental (regras/doc_status.py), em palavra e cor
+DOC_ROTULO = {"APTO": "Apta", "APTO_COM_AJUSTES": "Com ajustes", "NAO_APTO": "Não apta", "NAO_LIDA": "Não lida"}
+DOC_COR = {"Apta": "background-color:#E4F1E8;color:#1B5E20;font-weight:600",
+           "Com ajustes": "background-color:#FBF1DD;color:#7A5412;font-weight:600",
+           "Não apta": "background-color:#F6E4E4;color:#8A2A2A;font-weight:600",
+           "Não lida": "background-color:#ECECEC;color:#555555"}
 BLOCO_COL = {"b1": "Elaboração", "b2": "Execução", "b3": "Equipe", "b4": "Receita",
              "b5": "Infra adm.", "b6": "Infra esp.", "b7": "Digital"}
 # Respostas que viram colunas, NA ORDEM E COM O NÚMERO do formulário do Wix
@@ -126,6 +136,69 @@ def _respostas_que_nao_combinam(dados, f):
                            lambda aviso, k=k: avisos.marcar("coerencia_lie", k, {**aviso, **extra}))
 
 
+def _pendentes_documentos(f, dados):
+    """Pendentes nos documentos: consulta do cartão CNPJ na Receita e aviso por e-mail/WhatsApp."""
+    from regras import avisos, contato, receita
+    from telas import _aviso
+    docs = _calculo._docs(dados) or {}
+    pend = f[f["Situação"] == "Pendente (documentos)"]
+    if pend.empty:
+        return
+    nomes = dict(zip(pend["dig"], pend["Entidade"]))
+
+    # 1) Cartão CNPJ emitido em outro dia: a consulta na Receita (depois da inscrição) vale como o cartão
+    cartao = [d for d in nomes if (docs.get(d) or {}).get("cartao_data")]
+    if cartao:
+        with st.container(border=True):
+            cols = st.columns([3, 1], vertical_alignment="center")
+            cols[0].markdown(f"**Cartão CNPJ de outra data · {len(cartao)}**  \n"
+                             "A consulta na Receita, feita hoje, confirma se o CNPJ está ATIVO e é de "
+                             "associação. Se estiver certo, o cartão passa a valer e, sem outra pendência, "
+                             "a organização fica Apta e ganha posição. Só o número do CNPJ é consultado.")
+            if cols[1].button("Consultar na Receita", icon=":material/travel_explore:", width="stretch",
+                              key="consultar_receita"):
+                with st.spinner(f"Consultando {len(cartao)} CNPJ na Receita..."):
+                    r = receita.consultar(cartao, quem=st.session_state.get("usuario", ""))
+                _calculo._externos.clear()
+                sem = [nomes[d] for d, v in r.items() if not v]
+                st.session_state["receita_msg"] = (f"Consulta feita: {len(r) - len(sem)} de {len(r)}."
+                                                   + (f" Sem resposta da Receita: {', '.join(sem)}." if sem else ""))
+                st.rerun()
+            if st.session_state.get("receita_msg"):
+                st.caption(st.session_state["receita_msg"])
+
+    # 2) Aviso por e-mail/WhatsApp com o que falta (e o prazo da nova inscrição)
+    com_pontos = [d for d in nomes if (docs.get(d) or {}).get("pontos")]
+    if not com_pontos:
+        return
+    feitos = avisos.carregar("documentos")
+    sem_aviso = sum(1 for d in com_pontos if not (feitos.get(d) or {}).get("avisada_em"))
+    titulo = f"Avisar as pendentes nos documentos · {len(com_pontos)}"
+    if sem_aviso:
+        titulo += f" · {sem_aviso} sem aviso"
+    with st.expander(titulo, icon=":material/forward_to_inbox:"):
+        st.caption("O e-mail e a mensagem de WhatsApp vêm prontos com o que falta nos documentos e o prazo "
+                   f"da nova inscrição ({contato.PRAZO_REINSCRICAO}). Confira, edite se quiser e envie. "
+                   "Depois marque como avisada: o aviso aparece na coluna Pendência.")
+        rotulos = {d: f"{nomes[d]}{_aviso.titulo_espera(feitos.get(d))}" for d in com_pontos}
+        dig = st.selectbox("Organização", com_pontos, format_func=rotulos.get, key="ranking_avisar_docs")
+        info = docs.get(dig) or {}
+        pontos = info.get("pontos") or []
+        for ponto in pontos:
+            st.markdown(f"- {ponto}")
+        base = dados[dados["cnpj"].map(so_digitos) == dig]
+        row = base.iloc[-1].to_dict() if len(base) else {}
+        resp = str(row.get("responsavel") or "")
+        corpo = contato.modelo_documentos_lidos(nomes[dig], pontos, resp,
+                                                nao_apto=info.get("resultado") == "NAO_APTO")
+        zap = contato.modelo_whatsapp_documentos(nomes[dig], pontos, resp)
+        extra = {"cnpj": dig, "nome": nomes[dig]}
+        _aviso.caixa_email(f"rk_docs_{dig}", row, contato.ASSUNTO_DOCUMENTOS, corpo, feitos.get(dig),
+                           lambda aviso, d=dig: (avisos.marcar("documentos", d, {**aviso, **extra}),
+                                                 _calculo._externos.clear()),
+                           whatsapp=zap)
+
+
 def mostrar():
     _ui.cabecalho(2, "Todas as organizações numa lista só: nota, situação, problemas e todas as respostas. "
                      "Clique numa linha para a ficha; em duas ou mais, para comparar.")
@@ -137,12 +210,12 @@ def mostrar():
 
     mapa = st.session_state["mapa"]
     st.session_state.setdefault("vagas", 10)
-    st.session_state.setdefault("pool_fase2", 30)
     vagas = int(st.session_state["vagas"])
-    pool_size = int(st.session_state["pool_fase2"])
+    pool_size = int(st.session_state.get("pool_fase2", 30))  # sem efeito com os documentos no Ranking
 
     f = _calculo.funil_df(dados, mapa, vagas, pool_size).copy()
     f["dig"] = f["CNPJ"].map(so_digitos)
+    com_docs = "Documentos" in f.columns
 
     # Problemas numa coluna só: eliminatórias e avisos (Motivo) + pendências da base
     v = validacao.validar(dados, mapa)
@@ -155,24 +228,30 @@ def mostrar():
     eliminada = f["Status"] == "Eliminada"
 
     total = len(f)
-    c = st.columns(4)
+    pendente = f["Situação"].isin(PENDENTES)
+    c = st.columns(5)
     c[0].metric("Inscrições", total)
-    c[1].metric("Na Fase 2 (documentos)", int(f["em_pool"].sum()),
-                help=(f"As {pool_size} mais bem colocadas (não eliminadas) vão à Fase 2."
-                      + (f" Por enquanto há só {total} inscrições." if total < pool_size else "")))
-    c[2].metric("Eliminadas", int(eliminada.sum()),
+    c[1].metric("Aptas (com posição)", int(f["Posição"].notna().sum()),
+                help="Não eliminadas e APTAS na análise dos documentos: só elas ganham posição no Ranking.")
+    c[2].metric("Pendentes (documentos)", int(pendente.sum()),
+                help="Não eliminadas, mas com documentos a resolver (com ajustes, não apta) ou ainda não lidos. "
+                     "Ficam sem posição até ficarem aptas (por exemplo, com uma nova inscrição até 15/01/2027).")
+    c[3].metric("Eliminadas", int(eliminada.sum()),
                 help="Responderam \"Não\" numa das perguntas 14 a 19 ou abriram o CNPJ depois de 01/03/2026 "
-                     "(Regulamento 8.1). Ficam visíveis, sem posição e fora da Fase 2.")
-    c[3].metric("Com problema", int(((f["Problemas"] != "") & ~eliminada).sum()),
+                     "(Regulamento 8.1). Ficam visíveis, sem posição.")
+    c[4].metric("Com problema", int(((f["Problemas"] != "") & ~eliminada).sum()),
                 help="Não eliminadas, mas com algo a conferir: CNPJ inválido ou repetido, campo em branco, "
                      "pergunta não respondida, respostas que não combinam.")
     _respostas_que_nao_combinam(dados, f)
+    if com_docs:
+        _pendentes_documentos(f, dados)
 
     # ----------------------- controles -----------------------
     with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
         busca = st.text_input("Buscar entidade", placeholder="digite parte do nome", width=260,
                               icon=":material/search:")
-        ver = st.segmented_control("Ver", ["Todas", "Fase 2", "Áreas Vale", "Com problema", "Eliminadas"],
+        ver = st.segmented_control("Ver", ["Todas", "Aptas", "Pendentes", "Áreas Vale", "Com problema",
+                                           "Eliminadas"],
                                    default="Todas",
                                    key="ranking_ver") or "Todas"
         todas_resp = st.toggle("Respostas e pontos", value=True, key="ranking_respostas",
@@ -185,18 +264,15 @@ def mostrar():
         with st.popover("Ajustar corte", icon=":material/tune:"):
             st.number_input("Vagas finais", min_value=1, step=1, key="vagas",
                             help="Meta ao final de todo o processo.")
-            st.number_input("Quantas vão à Fase 2 (documentos)", min_value=1, step=1, key="pool_fase2",
-                            help="As mais bem colocadas entram na análise de documentos. As demais ficam "
-                                 "na fila (entram sozinhas se alguém for excluído).")
         st.download_button("Planilha", exportacao.montar_planilha(f, vagas), "pontuacao_case2027.xlsx",
                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                            icon=":material/download:",
                            help="Todas as organizações, com as vagas em destaque e a coluna "
                                 "'Interesse do patrocinador'.")
 
-    # Ordem: quem está no ranking (pela posição) e, no fim, as eliminadas (pela nota)
-    f["_ord"] = [(1 if el else 0, p if p not in (None, "") and str(p) != "nan" else 10 ** 6, -n)
-                 for el, p, n in zip(eliminada, f["Posição"], f["Nota"])]
+    # Ordem: aptas (pela posição), depois as pendentes nos documentos e, no fim, as eliminadas (pela nota)
+    f["_ord"] = [(2 if el else (1 if pe else 0), p if p not in (None, "") and str(p) != "nan" else 10 ** 6, -n)
+                 for el, pe, p, n in zip(eliminada, pendente, f["Posição"], f["Nota"])]
     vista = f.sort_values("_ord")
     if busca:
         vista = vista[vista["Entidade"].str.contains(busca, case=False, na=False, regex=False)]
@@ -206,8 +282,10 @@ def mostrar():
         vista = vista[vista["Região"].isin(regioes)]
     if cidades:
         vista = vista[vista["Cidade"].isin(cidades)]
-    if ver == "Fase 2":
-        vista = vista[vista["em_pool"]]
+    if ver == "Aptas":
+        vista = vista[vista["Posição"].notna()]
+    elif ver == "Pendentes":
+        vista = vista[vista["Situação"].isin(PENDENTES)]
     elif ver == "Áreas Vale":
         vista = vista[vista["Área Vale"].fillna(False).astype(bool)]
     elif ver == "Com problema":
@@ -217,12 +295,17 @@ def mostrar():
 
     n_vale = int(f["Área Vale"].fillna(False).astype(bool).sum()) if "Área Vale" in f.columns else 0
     st.caption(f"{len(vista)} de {total} inscrições · {n_vale} em áreas da Vale (coluna Vale, em laranja). "
-               f"As {pool_size} melhores não eliminadas (Fase 2 = Sim, em "
-               "lilás) vão aos documentos. A coluna Problemas junta tudo o que há para conferir. Clique numa "
-               "linha para a ficha; marque duas ou mais para comparar.")
+               "Só quem está APTA nos documentos tem posição; as pendentes vêm depois, com o que falta e o "
+               "aviso enviado (colunas Documentos e Pendência). A coluna Problemas junta o que há para conferir "
+               "nas respostas. Clique numa linha para a ficha; marque duas ou mais para comparar.")
 
     disp = vista.copy()
-    disp["Fase 2"] = disp["em_pool"].map(lambda x: "Sim" if x else "")
+    if com_docs:
+        disp["Documentos"] = disp["Documentos"].map(lambda r: DOC_ROTULO.get(r, ""))
+        disp["Pendência"] = [" · ".join(x for x in [str(m or "") if s in PENDENTES else "", str(a or "")] if x)
+                             for s, m, a in zip(disp["Situação"], disp["Docs motivo"], disp["Aviso"])]
+    else:
+        disp["Documentos"], disp["Pendência"] = "", ""
     resp_cols, pts_cols, nao_reconhecida = [], [], {}
     if todas_resp:
         por_dig = {so_digitos(r.get("cnpj", "")): r.to_dict() for _, r in dados.iterrows()}
@@ -244,8 +327,8 @@ def mostrar():
     rep = reenvios.carregar()
     disp["Envios"] = disp["dig"].map(lambda d: f"{len(rep[d])} envios (vale {reenvios.data_br(rep[d][-1])})"
                                      if d in rep else "")
-    colunas = ["Posição", "Entidade", "Vale", "Envios", "Nota", "Situação", "Fase 2", "Problemas", "Cidade", "UF",
-               "Anos"] + resp_cols
+    colunas = ["Posição", "Entidade", "Vale", "Envios", "Nota", "Situação", "Documentos", "Pendência", "Problemas",
+               "Cidade", "UF", "Anos"] + resp_cols
     disp = disp[colunas].rename(columns={"Anos": "Tempo (anos)"})
     # Eliminada não tem posição: mostra "—". Texto com espaços à esquerda para a ordem
     # continuar certa ao clicar no título (" 2" vem antes de "10"; "—" vai para o fim).
@@ -255,8 +338,8 @@ def mostrar():
     def _cor_sit(val):
         return CORES_SITUACAO.get(val, "")
 
-    def _cor_pool(val):
-        return f"background-color:{tema.LAVANDA};color:{tema.ROXO_ESCURO};font-weight:600" if val == "Sim" else ""
+    def _cor_docs(val):
+        return DOC_COR.get(val, "")
 
     vermelho = tema.COR_STATUS["vermelho"]
 
@@ -270,14 +353,15 @@ def mostrar():
     def _cor_envios(val):  # inscreveu-se de novo: azul claro
         return "background-color:#E3F0FF;color:#174A8C;font-weight:600" if val else ""
 
-    estilo = disp.style.map(_cor_sit, subset=["Situação"]).map(_cor_pool, subset=["Fase 2"]) \
+    estilo = disp.style.map(_cor_sit, subset=["Situação"]).map(_cor_docs, subset=["Documentos"]) \
         .map(_cor_vale, subset=["Vale"]).map(_cor_envios, subset=["Envios"]) \
         .format({"Tempo (anos)": "{:.1f}"}, na_rep="")
     if nao_reconhecida:
         estilo = estilo.apply(_cor_nao_reconhecida, subset=list(nao_reconhecida))
     col_cfg = {
         "Posição": st.column_config.TextColumn("Posição", width="small", pinned=True,
-                                               help="Eliminadas não têm posição (—)."),
+                                               help="Só as aptas nos documentos têm posição; pendentes e "
+                                                    "eliminadas aparecem com —."),
         "Entidade": st.column_config.TextColumn("Entidade", width="large", pinned=True),
         "Nota": st.column_config.ProgressColumn("Nota", min_value=0, max_value=70, format="%d", width="small"),
         "Envios": st.column_config.TextColumn("Envios", width="medium",
@@ -286,7 +370,11 @@ def mostrar():
         "Vale": st.column_config.TextColumn("Vale", width="small", pinned=True,
                                             help="Organização numa cidade de atuação da Vale (só destaque; "
                                                  "não muda nota nem posição)."),
-        "Fase 2": st.column_config.TextColumn("Fase 2", width="small"),
+        "Documentos": st.column_config.TextColumn("Documentos", width="small",
+                                                  help="Resultado da análise dos documentos. Só a Apta tem posição."),
+        "Pendência": st.column_config.TextColumn("Pendência", width="large",
+                                                 help="O que falta nos documentos e o aviso enviado "
+                                                      "(e-mail/WhatsApp, aguardando resposta ou nova inscrição)."),
         "Problemas": st.column_config.TextColumn("Problemas", width="large",
                                                  help="Eliminatórias, CNPJ, campos em branco e avisos — tudo junto."),
     }

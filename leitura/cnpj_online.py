@@ -30,6 +30,8 @@ def _normalizar(bruto):
     if "data_inicio_atividade" in bruto or "descricao_situacao_cadastral" in bruto:
         return {
             "razao_social": bruto.get("razao_social") or bruto.get("nome_fantasia"),
+            "natureza_codigo": str(bruto.get("codigo_natureza_juridica") or ""),
+            "natureza": bruto.get("natureza_juridica"),
             "data_abertura": bruto.get("data_inicio_atividade"),
             "situacao": (bruto.get("descricao_situacao_cadastral")
                          or str(bruto.get("situacao_cadastral") or "")).upper(),
@@ -46,6 +48,10 @@ def _normalizar(bruto):
     sit = est.get("situacao_cadastral")
     return {
         "razao_social": bruto.get("razao_social"),
+        "natureza_codigo": str((bruto.get("natureza_juridica") or {}).get("id") or "")
+        if isinstance(bruto.get("natureza_juridica"), dict) else "",
+        "natureza": (bruto.get("natureza_juridica") or {}).get("descricao")
+        if isinstance(bruto.get("natureza_juridica"), dict) else None,
         "data_abertura": est.get("data_inicio_atividade"),
         "situacao": str(sit or "").upper(),
         "municipio": (est.get("cidade") or {}).get("nome") if isinstance(est.get("cidade"), dict) else None,

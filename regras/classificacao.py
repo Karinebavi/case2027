@@ -15,18 +15,33 @@ from datetime import date
 from regras import pontuacao as pont
 
 
-def classificar(scored, vagas):
+def classificar(scored, vagas, docs=None):
+    """docs: {cnpj: {"resultado", "motivo", "aviso"}} (regras/doc_status.py). Com docs, a análise
+    documental entra no Ranking (Karine, 08/12/2026): só quem está APTA nos documentos ganha posição;
+    as demais em classificação ficam "Pendente (documentos)" ou "Aguardando leitura", sem posição."""
+    from regras.memoria import so_digitos
     df = scored.copy()
+    dig = df["CNPJ"].map(so_digitos) if "CNPJ" in df.columns else None
+    if docs is not None and dig is not None:
+        res = dig.map(lambda d: (docs.get(d) or {}).get("resultado", "NAO_LIDA"))
+        df["Documentos"] = res
+        df["Docs motivo"] = dig.map(lambda d: (docs.get(d) or {}).get("motivo", ""))
+        df["Aviso"] = dig.map(lambda d: (docs.get(d) or {}).get("aviso", ""))
 
     def chave(i):
         d = pont.parse_data(df.loc[i, "_data_fundacao"]) or date.max
         return (-int(df.loc[i, "Nota"]), d)  # maior nota primeiro; mais antiga primeiro
 
     em_classificacao = [i for i in df.index if df.loc[i, "Status"] == "Em classificação"]
-    ordem = sorted(em_classificacao, key=chave)
-
     df["Posição"] = None
     df["Situação"] = df["Status"]  # todas "Em classificação" na Fase 1; vira Classificada/Fila abaixo
+    if docs is not None and "Documentos" in df.columns:
+        pendentes = [i for i in em_classificacao if df.loc[i, "Documentos"] != "APTO"]
+        for i in pendentes:
+            df.loc[i, "Situação"] = ("Aguardando leitura" if df.loc[i, "Documentos"] == "NAO_LIDA"
+                                     else "Pendente (documentos)")
+        em_classificacao = [i for i in em_classificacao if i not in set(pendentes)]
+    ordem = sorted(em_classificacao, key=chave)
     for posicao, i in enumerate(ordem, start=1):
         df.loc[i, "Posição"] = posicao
         df.loc[i, "Situação"] = "Classificada" if posicao <= vagas else "Fila de espera"

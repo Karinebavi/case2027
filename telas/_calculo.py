@@ -26,7 +26,25 @@ def processar(dados, mapa, vagas):
     # as listas do banco entram na chave do cache: mudou alguma, refaz a conta
     versao = json.dumps([anteriores.carregar(), areas.carregar()], sort_keys=True, ensure_ascii=False)
     scored = _pontuar(dados, mapa, versao)
-    return classificacao.classificar(scored, vagas)
+    # Documentos são requisito (08/12/2026): só a APTA nos documentos ganha posição
+    return classificacao.classificar(scored, vagas, docs=_docs(dados))
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _externos():
+    """Consultas da Receita e avisos de documentos (banco), relidos a cada minuto."""
+    from regras import avisos, receita
+    return receita.carregar_todas(), avisos.carregar("documentos")
+
+
+def _docs(dados):
+    from regras import doc_status
+    try:
+        rf, av = _externos()
+        return doc_status.resultados(estado(), dados, receita=rf, avisos_docs=av)
+    except Exception as erro:  # nunca derruba o Ranking: sem docs, classifica como antes
+        print(f"[calculo] documentos ({type(erro).__name__})")
+        return None
 
 
 def _foto(est):
