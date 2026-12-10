@@ -54,3 +54,12 @@ def test_ranking_mostra_a_lista_e_a_caixa_de_email(monkeypatch):
     assert not at.exception, [e.value for e in at.exception]
     assert any("não combinam" in e.label for e in at.expander)
     assert any("Lei de Incentivo ao Esporte" in t.value for t in at.text_area)
+
+
+def test_whatsapp_da_coerencia_com_perguntas_prazo_e_link():
+    msg = contato.modelo_whatsapp_coerencia_lie("Associação Exemplo", ["21", "22"], AINDA, "Ana Exemplo",
+                                                coerencia.LINK_FORMULARIO)
+    assert msg.startswith("Olá, Ana!") and "Associação Exemplo" in msg
+    assert "pergunta 21 (projetos que já escreveu) e 22 (projetos que já executou)" in msg
+    assert AINDA in msg and "15/01/2027" in msg and coerencia.LINK_FORMULARIO in msg
+    assert contato.modelo_whatsapp_coerencia_lie("X", ["21"], AINDA).startswith("Olá! Aqui é")
