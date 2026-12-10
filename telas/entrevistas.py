@@ -39,6 +39,10 @@ def mostrar():
     vagas = int(st.session_state.get("vagas", 10))
     pool_size = int(st.session_state.get("pool_fase2", 30))
     f = _calculo.funil_df(dados, mapa, vagas, pool_size)
+    # aprovou na entrevista e entrou nas vagas: já vai para o Sistema de Acompanhamento
+    from regras import acompanhamento
+    if acompanhamento.ativo():
+        acompanhamento.sincronizar(funil.selecionadas(f), dados, _calculo.estado())
 
     aptas = funil.para_entrevista(f)
     pendentes = int((aptas["entrevista_status"] == "pendente").sum())

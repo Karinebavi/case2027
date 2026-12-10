@@ -43,6 +43,7 @@ def mostrar():
     c[0].metric("Selecionadas (vagas)", len(selecionadas))
     c[1].metric("Reservas aprovadas", len(reservas))
     c[2].metric("Meta (vagas)", vagas)
+    _acompanhamento(sel, dados)
 
     if len(sel) == 0:
         st.info("Ainda não há organizações aprovadas nas duas fases. Conclua a Documental e a Entrevista.")
@@ -61,6 +62,30 @@ def mostrar():
             _grade(f, reservas, contatos)
 
     _comunicacao(f, contatos)
+
+
+def _acompanhamento(sel, dados):
+    """As selecionadas entram sozinhas no Sistema de Acompanhamento (mentorias)."""
+    from regras import acompanhamento
+    if not acompanhamento.ativo():
+        return
+    forcar = st.session_state.pop("_acomp_forcar", False)
+    with st.spinner("Atualizando o Sistema de Acompanhamento..."):
+        r = acompanhamento.sincronizar(sel, dados, _calculo.estado(), forcar=forcar)
+    if not r:
+        return
+    c = st.columns([4, 1])
+    if r["erro"]:
+        c[0].warning("Não consegui atualizar o Sistema de Acompanhamento agora. As selecionadas "
+                     "vão na próxima vez que esta tela abrir.", icon=":material/sync_problem:")
+    elif r["enviadas"]:
+        extra = f" · {r['documentos']} documentos copiados agora" if r["documentos"] else ""
+        quando = f" (última atualização {r['quando']})" if r.get("quando") else ""
+        c[0].caption(f":material/sync: As {r['enviadas']} selecionadas já estão no Sistema de "
+                     f"Acompanhamento{quando}{extra}.")
+    if c[1].button("Enviar de novo", icon=":material/sync:", type="tertiary", key="acomp_forcar"):
+        st.session_state["_acomp_forcar"] = True
+        st.rerun()
 
 
 def _mapa_contatos(dados):
