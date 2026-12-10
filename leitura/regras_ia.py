@@ -12,6 +12,8 @@ Regras combinadas com a Karine (06/11/2026):
   diferente da inscrição = Atenção. O resto é atenção, nunca exclusão.
 - Finalidade: esporte no artigo de finalidades (inclui "Das Atividades") = OK;
   em outro lugar (meios, prerrogativas, caráter) = Atenção; nenhum = Pendência.
+  Karine (10/12/2026): esporte em NENHUM lugar do estatuto = ELIMINADA (mudar o estatuto
+  é inviável; sem aviso). Esporte só fora das finalidades continua Não apto/pendente.
   Falha na numeração dos artigos = só detalhe (Karine, 10/12/2026: erro comum dos
   cartórios; não tira a aptidão nem entra no aviso à organização).
 - Mandato: qualquer ata que eleja/empossa (inclusive a de fundação) serve se o
@@ -89,9 +91,10 @@ def _ev(arquivo=None, pagina=None, artigo=None, trecho=None):
     return {"arquivo": arquivo, "pagina": pagina, "artigo": artigo, "trecho": trecho}
 
 
-def _item(bloco, item, status, motivo, ev=None):
+def _item(bloco, item, status, motivo, ev=None, elimina=False):
+    """`elimina`: tira a organização da seleção (não há o que pedir para corrigir)."""
     return {"bloco": bloco, "item": item, "status": status, "rotulo": ROTULO[status],
-            "motivo": motivo, "evidencia": ev or _ev()}
+            "motivo": motivo, "evidencia": ev or _ev(), "elimina": elimina}
 
 
 def _cidade(t):
@@ -218,7 +221,7 @@ def _finalidade(L):
                        "precisa estar entre as finalidades do estatuto.", ev)]
     else:
         itens = [_item("finalidade", "Finalidade esportiva", NAO_APTO,
-                       "Não há finalidade esportiva no estatuto.", ev)]
+                       "Não há finalidade esportiva no estatuto.", ev, elimina=True)]
     num = e.get("numeracao_artigos") or {}
     falhas = num.get("falhas") or []
     if num.get("sequencia_ok") is False:
@@ -375,4 +378,5 @@ def avaliar(leitura, cnpj=None, data_inscricao=None, cidade_uf=None, receita=Non
         resultado = "NAO_APTO"
     else:
         resultado = "APTO" if pior == OK else "APTO_COM_AJUSTES"
-    return {"itens": itens, "blocos": blocos, "resultado": resultado, "faltam": faltam}
+    return {"itens": itens, "blocos": blocos, "resultado": resultado, "faltam": faltam,
+            "elimina": [i for i in itens if i.get("elimina")]}

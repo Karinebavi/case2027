@@ -9,6 +9,7 @@ Resultado de cada uma (reaplicando as regras atuais à leitura guardada, como a 
   APTO       -> classifica
   AJUSTES    -> pendente (o que falta ajustar)
   NAO_APTO   -> pendente (não apta)
+  ELIMINADA  -> eliminada (Karine, 10/12/2026: estatuto sem esporte nenhum; sem aviso)
   NAO_LIDA   -> aguardando a leitura dos documentos
 Decisão manual da equipe na tela Documentos vale por cima: aprovada = APTO; excluída = NAO_APTO.
 """
@@ -16,7 +17,10 @@ from regras.memoria import so_digitos
 from regras.pontuacao import parse_data
 
 APTO, AJUSTES, NAO_APTO, NAO_LIDA = "APTO", "APTO_COM_AJUSTES", "NAO_APTO", "NAO_LIDA"
-ROTULO = {APTO: "Apta", AJUSTES: "Com ajustes", NAO_APTO: "Não apta", NAO_LIDA: "Não lida"}
+ELIMINADA = "ELIMINADA"
+MOTIVO_SEM_ESPORTE = "Estatuto sem esporte nas finalidades"
+ROTULO = {APTO: "Apta", AJUSTES: "Com ajustes", NAO_APTO: "Não apta", NAO_LIDA: "Não lida",
+          ELIMINADA: "Eliminada"}
 _ESPERA = {"resposta": "aguardando resposta", "nova_inscricao": "aguardando nova inscrição"}
 
 
@@ -50,6 +54,10 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
             try:
                 av = regras_ia.avaliar(lido, cnpj=d, data_inscricao=data_env, cidade_uf=cid, receita=receita.get(d))
                 res = av["resultado"]
+                if av.get("elimina"):  # estatuto sem esporte: elimina, sem pedir correção
+                    saida[d] = {"resultado": ELIMINADA, "motivo": MOTIVO_SEM_ESPORTE, "aviso": "",
+                                "pontos": [], "cartao_data": False, "cartao_receita": ""}
+                    continue
                 pior = [i for i in av["itens"] if i["status"] == "NAO_APTO"] or \
                        [i for i in av["itens"] if i["status"] != "OK"]
                 motivo = "; ".join(f"{i['item']}: {i['motivo']}" for i in pior[:2])

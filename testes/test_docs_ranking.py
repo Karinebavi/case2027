@@ -73,3 +73,31 @@ def test_doc_status_decisao_manual_e_leitura():
     # com a Receita confirmando depois da inscrição, a mesma leitura fica APTA
     r2 = doc_status.resultados(estado, dados, receita={"22222222000122": _rf()})
     assert r2["22222222000122"]["resultado"] == "APTO"
+
+
+# Karine (10/12/2026): estatuto sem esporte em lugar nenhum = eliminada, sem aviso;
+# esporte só fora do artigo de finalidades continua pendente (Não apta).
+def test_estatuto_sem_esporte_nenhum_elimina_sem_aviso():
+    dados = pd.DataFrame({"cnpj": ["11111111000111", "22222222000122", "33333333000133"],
+                          "data_envio": ["06/11/2026"] * 3, "cidade": ["Cidade Exemplo"] * 3, "uf": ["MG"] * 3})
+    estado = {"11111111000111": {"doc_leitura": {"leitura": _leitura(estatuto__finalidade__local="nao_encontrado")}},
+              "22222222000122": {"doc_leitura": {"leitura": _leitura(estatuto__finalidade__local="prerrogativas")}},
+              "33333333000133": {"doc_status": "aprovada",
+                                 "doc_leitura": {"leitura": _leitura(estatuto__finalidade__local="nao_encontrado")}}}
+    r = doc_status.resultados(estado, dados, receita={})
+    assert r["11111111000111"]["resultado"] == "ELIMINADA" and r["11111111000111"]["pontos"] == []
+    assert r["22222222000122"]["resultado"] == "NAO_APTO" and r["22222222000122"]["pontos"]
+    assert r["33333333000133"]["resultado"] == "APTO"  # a equipe aprovou: vale a decisão dela
+
+
+def test_eliminada_pelo_estatuto_sai_do_ranking_com_motivo():
+    scored = _scored()
+    scored["Motivo"] = ""
+    docs = {"11111111000111": {"resultado": "ELIMINADA"}, "22222222000122": {"resultado": "APTO"}}
+    df = classificacao.classificar(scored, vagas=10, docs=docs)
+    r = df.set_index("CNPJ")
+    assert r.loc["11.111.111/0001-11", "Status"] == "Eliminada"
+    assert r.loc["11.111.111/0001-11", "Situação"] == "Eliminada"
+    assert r.loc["11.111.111/0001-11", "Posição"] is None
+    assert "sem esporte" in r.loc["11.111.111/0001-11", "Motivo"]
+    assert r.loc["22.222.222/0001-22", "Posição"] == 1

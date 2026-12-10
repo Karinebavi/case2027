@@ -33,6 +33,13 @@ def classificar(scored, vagas, docs=None):
         d = pont.parse_data(df.loc[i, "_data_fundacao"]) or date.max
         return (-int(df.loc[i, "Nota"]), d)  # maior nota primeiro; mais antiga primeiro
 
+    if docs is not None and "Documentos" in df.columns:
+        # estatuto sem esporte nenhum (Karine, 10/12/2026): eliminada, como na Etapa 1
+        for i in df.index[(df["Documentos"] == "ELIMINADA") & (df["Status"] == "Em classificação")]:
+            df.loc[i, "Status"] = "Eliminada"
+            if "Motivo" in df.columns:
+                m = str(df.loc[i, "Motivo"] or "").strip()
+                df.loc[i, "Motivo"] = "; ".join(x for x in [m, "Estatuto sem esporte nas finalidades"] if x)
     em_classificacao = [i for i in df.index if df.loc[i, "Status"] == "Em classificação"]
     df["Posição"] = None
     df["Situação"] = df["Status"]  # todas "Em classificação" na Fase 1; vira Classificada/Fila abaixo

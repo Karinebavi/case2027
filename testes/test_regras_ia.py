@@ -99,6 +99,8 @@ def test_esporte_fora_do_artigo_de_finalidades_e_nao_apto(local):
 def test_sem_esporte_e_nao_apto():
     av = _av(_leitura(estatuto__finalidade__local="nao_encontrado"))
     assert _status(av, "finalidade", "esportiva") == ["NAO_APTO"] and av["resultado"] == "NAO_APTO"
+    assert [i["item"] for i in av["elimina"]] == ["Finalidade esportiva"]  # elimina (Karine, 10/12/2026)
+    assert _av(_leitura(estatuto__finalidade__local="prerrogativas"))["elimina"] == []
 
 
 def test_numeracao_quebrada_e_so_detalhe():

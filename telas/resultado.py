@@ -35,10 +35,12 @@ CORES_SITUACAO = {k: f"background-color:{bg};color:{fg}" for k, (bg, fg) in tema
 CORES_SITUACAO.update({"Pendente (documentos)": "background-color:#FDEBD3;color:#8A4B08",
                        "Aguardando leitura": "background-color:#ECECEC;color:#555555"})
 # Resultado da análise documental (regras/doc_status.py), em palavra e cor
-DOC_ROTULO = {"APTO": "Apta", "APTO_COM_AJUSTES": "Com ajustes", "NAO_APTO": "Não apta", "NAO_LIDA": "Não lida"}
+DOC_ROTULO = {"APTO": "Apta", "APTO_COM_AJUSTES": "Com ajustes", "NAO_APTO": "Não apta", "NAO_LIDA": "Não lida",
+              "ELIMINADA": "Eliminada"}
 DOC_COR = {"Apta": "background-color:#E4F1E8;color:#1B5E20;font-weight:600",
            "Com ajustes": "background-color:#FBF1DD;color:#7A5412;font-weight:600",
            "Não apta": "background-color:#F6E4E4;color:#8A2A2A;font-weight:600",
+           "Eliminada": "background-color:#F6E4E4;color:#8A2A2A;font-weight:600",
            "Não lida": "background-color:#ECECEC;color:#555555"}
 BLOCO_COL = {"b1": "Elaboração", "b2": "Execução", "b3": "Equipe", "b4": "Receita",
              "b5": "Infra adm.", "b6": "Infra esp.", "b7": "Digital"}
@@ -340,8 +342,9 @@ def mostrar():
                 help="Não eliminadas, mas com documentos a resolver (com ajustes, não apta) ou ainda não lidos. "
                      "Ficam sem posição até ficarem aptas (por exemplo, com uma nova inscrição até 15/01/2027).")
     c[3].metric("Eliminadas", int(eliminada.sum()),
-                help="Responderam \"Não\" numa das perguntas 14 a 19 ou abriram o CNPJ depois de 01/03/2026 "
-                     "(Regulamento 8.1). Ficam visíveis, sem posição.")
+                help="Responderam \"Não\" numa das perguntas 14 a 19, abriram o CNPJ depois de 01/03/2026 "
+                     "(Regulamento 8.1) ou o estatuto não tem esporte nas finalidades. Ficam visíveis, "
+                     "sem posição e sem aviso.")
     c[4].metric("Com problema", int(((f["Problemas"] != "") & ~eliminada).sum()),
                 help="Não eliminadas, mas com algo a conferir: CNPJ inválido ou repetido, campo em branco, "
                      "pergunta não respondida, respostas que não combinam.")
