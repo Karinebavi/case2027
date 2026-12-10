@@ -12,7 +12,8 @@ Regras combinadas com a Karine (06/11/2026):
   diferente da inscrição = Atenção. O resto é atenção, nunca exclusão.
 - Finalidade: esporte no artigo de finalidades (inclui "Das Atividades") = OK;
   em outro lugar (meios, prerrogativas, caráter) = Atenção; nenhum = Pendência.
-  Falha na numeração dos artigos = Atenção.
+  Falha na numeração dos artigos = só detalhe (Karine, 10/12/2026: erro comum dos
+  cartórios; não tira a aptidão nem entra no aviso à organização).
 - Mandato: qualquer ata que eleja/empossa (inclusive a de fundação) serve se o
   mandato estiver vigente na data da INSCRIÇÃO. Ordem: período escrito na ata;
   senão data da assembleia + duração (ata ou estatuto). Vencido = Pendência
@@ -219,7 +220,8 @@ def _finalidade(L):
     falhas = num.get("falhas") or []
     if num.get("sequencia_ok") is False:
         txt = "; ".join(f"{x.get('descricao')} (p.{x.get('pagina')})" for x in falhas[:4]) or "falha na numeração"
-        itens.append(_item("finalidade", "Numeração dos artigos", ATENCAO, txt,
+        # detalhe: fica registrado para a equipe, mas não conta na aptidão nem vai no aviso
+        itens.append(_item("finalidade", "Numeração dos artigos", OK, f"Detalhe, não afeta a aptidão: {txt}",
                            _ev(e.get("arquivo"), (falhas[0].get("pagina") if falhas else None))))
     return itens
 
