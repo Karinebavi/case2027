@@ -101,10 +101,14 @@ def test_sem_esporte_e_nao_apto():
     assert _status(av, "finalidade", "esportiva") == ["NAO_APTO"] and av["resultado"] == "NAO_APTO"
 
 
-def test_numeracao_quebrada_e_atencao():
+def test_numeracao_quebrada_e_so_detalhe():
+    # Karine (10/12/2026): erro comum dos cartórios; não tira a aptidão nem vai no aviso
     L = _leitura(estatuto__numeracao_artigos={"sequencia_ok": False,
                                                "falhas": [{"descricao": "Art. 52 repetido", "pagina": 9}]})
-    assert _status(_av(L), "finalidade", "Numeração") == ["ATENCAO"]
+    av = _av(L)
+    item = [i for i in av["itens"] if i["item"] == "Numeração dos artigos"][0]
+    assert item["status"] == "OK" and "Detalhe" in item["motivo"] and "Art. 52" in item["motivo"]
+    assert av["resultado"] == "APTO"
 
 
 def test_mandato_pelo_estatuto_quando_a_ata_nao_diz_duracao():
