@@ -135,6 +135,32 @@ def test_ata_e_estatuto_com_duracao_diferente_e_atencao():
     assert _status(_av(_leitura(atas__0__duracao_anos=2)), "mandato", "estatuto") == ["ATENCAO"]
 
 
+def test_estatuto_reformulado_depois_da_ata_nao_e_divergencia():
+    # eleição em 2024 com mandato de 2 anos (estatuto antigo); estatuto novo de 2026 prevê 4 anos
+    L = _leitura(atas__0__data_assembleia="05/12/2024", atas__0__duracao_anos=2,
+                 estatuto__data_do_estatuto="08/02/2026")
+    av = R.avaliar(L, data_inscricao=INSCRICAO, hoje=INSCRICAO)
+    item = [i for i in av["itens"] if i["item"] == "Ata x estatuto"][0]
+    assert item["status"] == "OK" and "estatuto da época" in item["motivo"]
+    assert av["resultado"] == "APTO"
+
+
+def test_estatuto_sem_data_usa_a_data_do_registro():
+    L = _leitura(atas__0__data_assembleia="05/12/2024", atas__0__duracao_anos=2,
+                 estatuto__data_do_estatuto=None, estatuto__registro__data_registro="02/06/2026")
+    assert _status(R.avaliar(L, data_inscricao=INSCRICAO, hoje=INSCRICAO), "mandato", "estatuto") == ["OK"]
+
+
+def test_mandato_vigente_na_inscricao_mas_ja_terminado_pede_ata_nova():
+    L = _leitura(atas__0__inicio_mandato="05/12/2024", atas__0__fim_mandato="05/12/2026")
+    antes = R.avaliar(L, data_inscricao=dt.date(2026, 11, 18), hoje=dt.date(2026, 12, 1))
+    assert _status(antes, "mandato", "vigente") == ["OK"]
+    depois = R.avaliar(L, data_inscricao=dt.date(2026, 11, 18), hoje=dt.date(2026, 12, 10))
+    item = [i for i in depois["itens"] if i["item"] == "Mandato vigente"][0]
+    assert item["status"] == "ATENCAO" and "nova diretoria" in item["motivo"]
+    assert depois["resultado"] == "APTO_COM_AJUSTES"  # vale a data da inscrição: não exclui
+
+
 def test_escolhe_a_ata_mais_recente_da_diretoria():
     L = _leitura()
     velha = copy.deepcopy(L["atas"][0])
@@ -228,6 +254,6 @@ def test_gabarito(arquivo):
     caso = arquivo[:7]  # "caso_01"... (os nomes das pastas ficam só na máquina)
     with open(os.path.join(_RES, arquivo), encoding="utf-8") as f:
         L = json.load(f)["leitura"]
-    av = R.avaliar(L, data_inscricao=_INSCRICAO_CASO[caso])
+    av = R.avaliar(L, data_inscricao=_INSCRICAO_CASO[caso], hoje=_INSCRICAO_CASO[caso])
     for bloco, st in _ESPERADO[caso].items():
         assert av["blocos"].get(bloco) == st, (bloco, [i for i in av["itens"] if i["bloco"] == bloco])

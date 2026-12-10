@@ -17,6 +17,9 @@ Regras combinadas com a Karine (06/11/2026):
   mandato estiver vigente na data da INSCRIÇÃO. Ordem: período escrito na ata;
   senão data da assembleia + duração (ata ou estatuto). Vencido = Pendência
   (Atenção se houver prorrogação prevista). Ata x estatuto divergentes = Atenção.
+  Karine (10/12/2026): estatuto reformulado DEPOIS da ata -> a duração da ata seguiu o
+  estatuto da época (não é divergência). Mandato vigente na inscrição mas já terminado
+  hoje = Atenção: pedir a ata da eleição da nova diretoria, registrada.
 - Cartório: só vale registro/averbação em Registro Civil de Pessoas Jurídicas.
   "Só protocolado" ou sem registro = Pendência. Carimbo que existe mas não dá
   para ler = Confira visualmente (nunca Pendência). Cidade do cartório diferente
@@ -184,7 +187,7 @@ def _cartao(L, insc):
         st = OK if em == di else ATENCAO
         itens.append(_item("cartao", "Data de emissão", st,
                            f"Emitido em {_br(em)}" + ("" if st == OK else
-                                                      f", inscrição em {_br(di)} — peça o cartão do dia.")
+                                                      f", inscrição em {_br(di)} — o cartão precisa ser do dia da inscrição.")
                            + ("." if st == OK else ""), ev))
     elif not em:
         itens.append(_item("cartao", "Data de emissão", CONFIRA, "Não deu para ler a data de emissão.", ev))
@@ -231,8 +234,14 @@ def _ata_da_diretoria(L):
     return max(atas, key=lambda a: data(a.get("data_assembleia")) or dt.date(1900, 1, 1)) if atas else None
 
 
+def _data_do_estatuto(e):
+    """Data do estatuto atual: a do texto ou, sem ela, a do registro em cartório."""
+    return data(e.get("data_do_estatuto")) or data((e.get("registro") or {}).get("data_registro"))
+
+
 def _mandato(L, insc):
     ref = insc.get("data_inscricao") or dt.date.today()
+    hoje = insc.get("hoje") or dt.date.today()
     a = _ata_da_diretoria(L)
     e = L.get("estatuto") or {}
     me = e.get("mandato_diretoria") or {}
@@ -253,6 +262,12 @@ def _mandato(L, insc):
     if not fim:
         itens.append(_item("mandato", "Mandato vigente", ATENCAO,
                            "Não foi possível saber até quando vai o mandato — confira a ata e o estatuto.", ev))
+    elif fim >= ref and fim < hoje:
+        # vigente na inscrição (vale para a seleção), mas a diretoria de agora é outra
+        itens.append(_item("mandato", "Mandato vigente", ATENCAO,
+                           f"Na inscrição o mandato estava vigente ({_br(inicio)} a {_br(fim)}), mas terminou "
+                           f"em {_br(fim)} — envie a ata da eleição da nova diretoria, registrada em cartório.",
+                           ev))
     elif fim >= ref:
         itens.append(_item("mandato", "Mandato vigente", OK,
                            f"Vigente: {_br(inicio)} a {_br(fim)} ({como}).", ev))
@@ -263,7 +278,17 @@ def _mandato(L, insc):
     else:
         itens.append(_item("mandato", "Mandato vigente", NAO_APTO,
                            f"Mandato vencido em {_br(fim)} — falta a ata da diretoria atual, registrada.", ev))
+    data_est = _data_do_estatuto(e)
     if a.get("duracao_anos") and me.get("duracao_anos") and \
+            abs(float(a["duracao_anos"]) - float(me["duracao_anos"])) > 0.01 and \
+            assembleia and data_est and data_est > assembleia:
+        # estatuto reformulado depois da eleição: a ata seguiu o estatuto da época
+        itens.append(_item("mandato", "Ata x estatuto", OK,
+                           f"A ata ({_br(assembleia)}) é de antes do estatuto atual ({_br(data_est)}): os "
+                           f"{a['duracao_anos']:g} anos seguiram o estatuto da época; o atual prevê "
+                           f"{me['duracao_anos']:g} anos ({me.get('artigo') or 'estatuto'}).",
+                           _ev(e.get("arquivo"), me.get("pagina"), me.get("artigo"), me.get("trecho"))))
+    elif a.get("duracao_anos") and me.get("duracao_anos") and \
             abs(float(a["duracao_anos"]) - float(me["duracao_anos"])) > 0.01:
         itens.append(_item("mandato", "Ata x estatuto", ATENCAO,
                            f"A ata fala em {a['duracao_anos']:g} anos e o estatuto em "
@@ -326,11 +351,11 @@ def _cartorio(L, insc):
 
 # ------------------------------------------------------------------ entrada
 
-def avaliar(leitura, cnpj=None, data_inscricao=None, cidade_uf=None, receita=None):
+def avaliar(leitura, cnpj=None, data_inscricao=None, cidade_uf=None, receita=None, hoje=None):
     """leitura: o dict do leitor_ia. receita: consulta do CNPJ na Receita (regras/receita.py), se houver.
     Devolve {itens, blocos, resultado}."""
     insc = {"cnpj": cnpj, "data_inscricao": data_inscricao if isinstance(data_inscricao, dt.date)
-            else data(data_inscricao), "cidade_uf": cidade_uf, "receita": receita}
+            else data(data_inscricao), "cidade_uf": cidade_uf, "receita": receita, "hoje": hoje}
     itens = (_documentos(leitura, insc) + _cartao(leitura, insc) + _finalidade(leitura)
              + _mandato(leitura, insc) + _cartorio(leitura, insc))
     blocos = {}
