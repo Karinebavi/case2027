@@ -53,6 +53,8 @@ def montar(scored, estado, pool_size, vagas):
 
     def rotulo(r):
         if r.get("Status") == "Eliminada":
+            if r.get("Documentos") == "ELIMINADA":
+                return "Eliminada (estatuto sem esporte)"
             return "Eliminada (Etapa 1)"
         if r["doc_status"] == "excluida":
             return "Excluída (documental)"
