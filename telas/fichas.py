@@ -78,6 +78,9 @@ def _acompanhamento(sel, dados):
     if r["erro"]:
         c[0].warning("Não consegui atualizar o Sistema de Acompanhamento agora. As selecionadas "
                      "vão na próxima vez que esta tela abrir.", icon=":material/sync_problem:")
+    elif not r["enviadas"]:
+        c[0].caption(":material/link: Ligado ao Sistema de Acompanhamento. Ainda não há selecionadas: elas vão "
+                     "para lá sozinhas assim que forem aprovadas na entrevista dentro das vagas.")
     elif r["enviadas"]:
         extra = f" · {r['documentos']} documentos copiados agora" if r["documentos"] else ""
         quando = f" (última atualização {r['quando']})" if r.get("quando") else ""
