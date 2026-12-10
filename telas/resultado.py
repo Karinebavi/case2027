@@ -86,7 +86,7 @@ def _refizeram(dados, feitos, f):
 
 def _respostas_que_nao_combinam(dados, f):
     """21/22 marcam a Lei de Incentivo ao Esporte e a 23 diz "Ainda não tenho projeto na LIE":
-    a equipe escolhe a organização e manda o e-mail pedindo confirmação (ou nova inscrição).
+    a equipe escolhe a organização e manda o e-mail ou o WhatsApp pedindo confirmação (ou nova inscrição).
     Quem refaz a inscrição é requalificado sozinho (vale a última) e aparece em "Refizeram"."""
     from regras import avisos, contato
     from regras.cnpj import _chave
@@ -130,10 +130,14 @@ def _respostas_que_nao_combinam(dados, f):
         nome = str(linha.get("nome_entidade") or "sua organização").strip()
         corpo = contato.modelo_coerencia_lie(nome, perguntas, str(linha.get("p20_lie") or ""),
                                              str(linha.get("responsavel") or ""), coerencia.LINK_FORMULARIO)
+        zap = contato.modelo_whatsapp_coerencia_lie(nome, perguntas, str(linha.get("p20_lie") or ""),
+                                                    str(linha.get("responsavel") or ""),
+                                                    coerencia.LINK_FORMULARIO, contato.PRAZO_REINSCRICAO)
         # o CNPJ e o nome vão junto do aviso: é por eles que reconhecemos a inscrição nova
         extra = {"cnpj": so_digitos(linha.get("cnpj", "")), "nome": nome}
         _aviso.caixa_email(f"coer_{k}", linha, contato.ASSUNTO_COERENCIA, corpo, feitos.get(k),
-                           lambda aviso, k=k: avisos.marcar("coerencia_lie", k, {**aviso, **extra}))
+                           lambda aviso, k=k: avisos.marcar("coerencia_lie", k, {**aviso, **extra}),
+                           whatsapp=zap)
 
 
 _DECIDIR, _ACEITAR, _MANTER, _INFO = "A decidir", "Aceitar sugestão", "Manter resposta", "Só informativo"

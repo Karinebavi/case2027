@@ -157,6 +157,23 @@ def modelo_coerencia_lie(nome, perguntas, resposta_23, responsavel="",
     )
 
 
+def modelo_whatsapp_coerencia_lie(nome, perguntas, resposta_23, responsavel="",
+                                  link="https://www.case.org.br/inscricoes2027", prazo="15/01/2027"):
+    """Mesma pergunta do e-mail de coerência (21/22 x 23), curta para o WhatsApp."""
+    saudacao = f"Olá, {responsavel.split()[0]}!" if str(responsavel).strip() else "Olá!"
+    qual = {"21": "21 (projetos que já escreveu)", "22": "22 (projetos que já executou)"}
+    onde = " e ".join(qual[p] for p in perguntas if p in qual) or "21/22"
+    return (
+        f"{saudacao} Aqui é a equipe do CASE 2027 (Instituto Imaginação).\n\n"
+        f"Na inscrição da {nome}, duas respostas não combinam:\n"
+        f"• na pergunta {onde}, foi marcada a Lei de Incentivo ao Esporte;\n"
+        f"• na pergunta 23, a resposta foi “{str(resposta_23).strip()}”.\n\n"
+        "Pode nos confirmar qual é a situação correta? Se algo foi marcado por engano, é só refazer a "
+        f"inscrição até {prazo} (vale a mais recente): {link}\n"
+        "Qualquer dúvida, é só responder esta mensagem."
+    )
+
+
 # Depois da leitura dos documentos (Fase 2): o que precisa ser enviado ou corrigido
 ASSUNTO_DOCUMENTOS = "CASE 2027 — conferência dos documentos da sua organização"
 
