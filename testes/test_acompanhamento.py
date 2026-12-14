@@ -62,3 +62,38 @@ def test_nome_do_arquivo_no_storage():
     assert ac._nome_arquivo("estatuto", 1, "Estatuto Social.PDF") == "estatuto_1.pdf"
     assert ac._nome_arquivo("ata", 2, "ata sem extensao") == "ata_2.pdf"
     assert ac._nome_arquivo("ata", 1, "../../x.exe;rm") == "ata_1.pdf"
+
+
+# ---------------------------------------------------------------- formato do envio (Pydantic)
+def test_validar_aceita_a_lista_montada_sem_perder_nada():
+    lista = ac.montar_lista(_sel(), BASE, ESTADO)
+    validas, recusadas = ac.validar(lista)
+    assert recusadas == [] and len(validas) == 1
+    x = validas[0]
+    assert x["ficha"]["instagram"] == "@alfa"  # campos da inscrição continuam na ficha
+    assert x["ficha"]["documental"]["resultado"] == "APTO"
+    assert x["ficha"]["selecao"] == {"posicao": 1, "nota": 58.0, "regiao": "Sudeste"}
+
+
+def test_validar_recusa_sem_cnpj_ou_sem_nome_e_diz_o_motivo():
+    boa = ac.montar_lista(_sel(), BASE, ESTADO)[0]
+    ruins = [{**boa, "cnpj": "1234"}, {**boa, "nome": " "}]
+    validas, recusadas = ac.validar([boa, *ruins])
+    assert [v["cnpj"] for v in validas] == ["12345678000190"]
+    assert [r["motivo"] for r in recusadas] == ["CNPJ incompleto", "sem nome"]
+    assert recusadas[1]["nome"] == "(sem nome)"
+
+
+def test_validar_limpa_uf_e_email_fora_do_padrao_sem_barrar():
+    boa = ac.montar_lista(_sel(), BASE, ESTADO)[0]
+    validas, recusadas = ac.validar([{**boa, "uf": "mg ", "email": "sem-arroba"},
+                                     {**boa, "cnpj": "11111111000111", "uf": "Minas"}])
+    assert recusadas == []
+    assert validas[0]["uf"] == "MG" and validas[0]["email"] == ""
+    assert validas[1]["uf"] == ""
+
+
+def test_validar_barra_campo_desconhecido():
+    boa = ac.montar_lista(_sel(), BASE, ESTADO)[0]
+    _, recusadas = ac.validar([{**boa, "entrevista_relato": "interno"}])
+    assert recusadas and "entrevista_relato" in recusadas[0]["motivo"]

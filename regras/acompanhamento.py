@@ -24,6 +24,7 @@ import re
 import time
 
 import requests
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 try:
     import streamlit as st
@@ -94,6 +95,78 @@ def _email(linha):
         if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e):
             return e
     return ""
+
+
+UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR",
+       "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"}
+
+
+class Selecao(BaseModel):
+    posicao: int | None = None
+    nota: float | None = None
+    regiao: str = ""
+
+
+class Documental(BaseModel):
+    situacao: str = "pendente"
+    resultado: str = ""
+    data: str = ""
+    arquivos: list[str] = []
+    conferencia: dict = {}
+    observacao: str = ""
+    parecer: str = ""
+
+
+class Ficha(BaseModel):
+    """Contatos e redes da inscrição (texto livre) + seleção + documentos."""
+    model_config = ConfigDict(extra="allow")
+    selecao: Selecao = Selecao()
+    documental: Documental = Documental()
+
+
+class EntidadeEnvio(BaseModel):
+    """O formato que o acompanhamento espera em receber_da_selecao().
+    CNPJ e nome são obrigatórios: sem eles a entidade não vai (e aparece o aviso na tela).
+    UF e e-mail fora do padrão não barram: vão vazios, para a coordenação completar lá."""
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    cnpj: str = Field(pattern=r"^\d{14}$")
+    nome: str = Field(min_length=2)
+    cidade: str = ""
+    uf: str = ""
+    modalidade: str = ""
+    mentor: str = ""
+    email: str = ""
+    ficha: Ficha = Ficha()
+
+    @field_validator("uf")
+    @classmethod
+    def _uf(cls, v):
+        v = v.upper()
+        return v if v in UFS else ""
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v):
+        v = v.lower()
+        return v if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v) else ""
+
+
+MOTIVOS = {"cnpj": "CNPJ incompleto", "nome": "sem nome"}
+
+
+def validar(lista):
+    """Separa o que pode ir do que está com dado faltando.
+    Devolve (validas, recusadas): validas no formato do envio; recusadas [{nome, cnpj, motivo}]."""
+    validas, recusadas = [], []
+    for item in lista:
+        try:
+            validas.append(EntidadeEnvio.model_validate(item).model_dump())
+        except ValidationError as erro:
+            campos = {str(e["loc"][0]) for e in erro.errors() if e.get("loc")}
+            motivo = ", ".join(MOTIVOS.get(c, f"campo {c} com problema") for c in sorted(campos))
+            recusadas.append({"nome": _texto(item.get("nome")) or "(sem nome)",
+                              "cnpj": _texto(item.get("cnpj")), "motivo": motivo})
+    return validas, recusadas
 
 
 def montar_lista(sel, base_por_cnpj, estado):
@@ -218,9 +291,9 @@ def sincronizar(sel, dados, estado, forcar=False):
             d = so_digitos(row.get("cnpj", ""))
             if d:
                 base[d] = row.to_dict()
-        lista = montar_lista(sel, base, estado)
+        lista, recusadas = validar(montar_lista(sel, base, estado))
         if not lista:
-            return {"enviadas": 0, "documentos": 0, "erro": ""}
+            return {"enviadas": 0, "documentos": 0, "erro": "", "recusadas": recusadas}
         ass = assinatura(lista)
         anterior = {}
         if nuvem.ativo():
@@ -231,7 +304,8 @@ def sincronizar(sel, dados, estado, forcar=False):
         if forcar or anterior.get("assinatura") != ass or tentar_docs:
             resposta = enviar(lista)
         if resposta is None:
-            return {"enviadas": len(lista), "documentos": 0, "erro": "", "quando": anterior.get("quando", "")}
+            return {"enviadas": len(lista), "documentos": 0, "erro": "", "quando": anterior.get("quando", ""),
+                    "recusadas": recusadas}
         docs, faltam = 0, []
         sem_docs = [x for x in resposta if not x.get("tem_documentos")]
         if sem_docs:
@@ -249,7 +323,7 @@ def sincronizar(sel, dados, estado, forcar=False):
             nuvem.gravar({CHAVE_ULTIMO: json.dumps({"assinatura": ass, "quando": quando, "ts": time.time(),
                                                      "faltam_documentos": bool(faltam)})})
             nuvem.registrar("acompanhamento", {"enviadas": len(lista), "documentos": docs})
-        return {"enviadas": len(lista), "documentos": docs, "erro": "", "quando": quando}
+        return {"enviadas": len(lista), "documentos": docs, "erro": "", "quando": quando, "recusadas": recusadas}
     except Exception as erro:
         print(f"[acompanhamento] {type(erro).__name__}")
         return {"enviadas": 0, "documentos": 0, "erro": str(erro)[:200]}
