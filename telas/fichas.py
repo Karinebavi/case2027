@@ -78,7 +78,7 @@ def _acompanhamento(sel, dados):
     if r["erro"]:
         c[0].warning("Não consegui atualizar o Sistema de Acompanhamento agora. As selecionadas "
                      "vão na próxima vez que esta tela abrir.", icon=":material/sync_problem:")
-    elif not r["enviadas"]:
+    elif not r["enviadas"] and not r.get("recusadas"):
         c[0].caption(":material/link: Ligado ao Sistema de Acompanhamento. Ainda não há selecionadas: elas vão "
                      "para lá sozinhas assim que forem aprovadas na entrevista dentro das vagas.")
     elif r["enviadas"]:
@@ -89,6 +89,11 @@ def _acompanhamento(sel, dados):
     if c[1].button("Enviar de novo", icon=":material/sync:", type="tertiary", key="acomp_forcar"):
         st.session_state["_acomp_forcar"] = True
         st.rerun()
+    if r.get("recusadas"):
+        itens = "\n".join(f"- {x['nome']}: {x['motivo']}" for x in r["recusadas"])
+        st.warning(f"Estas selecionadas não foram para o Sistema de Acompanhamento porque falta dado na "
+                   f"inscrição. Corrija na base e abra esta tela de novo:\n\n{itens}",
+                   icon=":material/error:")
 
 
 def _mapa_contatos(dados):
