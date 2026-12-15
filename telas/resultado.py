@@ -86,7 +86,7 @@ def _refizeram(dados, feitos, f):
     return saida
 
 
-def _respostas_que_nao_combinam(dados, f):
+def _respostas_que_nao_combinam(dados, f, ordem):
     """21/22 marcam a Lei de Incentivo ao Esporte e a 23 diz "Ainda não tenho projeto na LIE":
     a equipe escolhe a organização e manda o e-mail ou o WhatsApp pedindo confirmação (ou nova inscrição).
     Quem refaz a inscrição é requalificado sozinho (vale a última) e aparece em "Refizeram"."""
@@ -99,7 +99,7 @@ def _respostas_que_nao_combinam(dados, f):
     if not itens and not refeitas:
         return
     pendentes = sum(1 for k, _ in itens if not (feitos.get(k) or {}).get("avisada_em"))
-    titulo = f"Respostas que não combinam (21/22 × 23) · {len(itens)}"
+    titulo = f"{next(ordem)}. Confirmar as respostas 21/22 × 23 · {len(itens)}"
     if pendentes:
         titulo += f" · {pendentes} sem aviso"
     if refeitas:
@@ -145,10 +145,11 @@ def _respostas_que_nao_combinam(dados, f):
 _DECIDIR, _ACEITAR, _MANTER, _INFO = "A decidir", "Aceitar sugestão", "Manter resposta", "Só informativo"
 
 
-def _sugestoes(dados, f):
+def _tabela_sugestoes(dados, f):
     """Segunda tabela do Ranking (pedido da Karine, 09/12/2026): uma linha por organização com o que ela
     MARCOU (21, 22 e 23), o que a LIE federal mostra pelo CNPJ, a sugestão e o efeito na nota. A equipe
-    decide só onde a nota muda (pergunta 22); o resto é informativo. Eliminadas ficam fora."""
+    decide só onde a nota muda (pergunta 22); o resto é informativo. Eliminadas ficam fora.
+    Devolve (tabela ou None, base da LIE)."""
     from regras import lie
     base = lie.carregar()
     elim = {so_digitos(c) for c, s in zip(f["CNPJ"], f["Status"]) if s == "Eliminada"}
@@ -190,12 +191,20 @@ def _sugestoes(dados, f):
             n = " e ".join(coerencia.perguntas_marcadas(r))
             item(d)["_sug"].append(f"Confirmar com a organização: {n} marca(m) a LIE e a 23 diz que não tem projeto")
     if not por_org:
-        return
+        return None, base
     tab = pd.DataFrame(por_org.values())
     tab["Sugestão"] = tab["_sug"].map(" · ".join)
-    tab = tab.sort_values(["_decide", "Organização"], ascending=[False, True]).reset_index(drop=True)
+    return tab.sort_values(["_decide", "Organização"], ascending=[False, True]).reset_index(drop=True), base
+
+
+def _sugestoes(dados, f):
+    from regras import lie
+    tab, base = _tabela_sugestoes(dados, f)
+    if tab is None:
+        return
     a_decidir = int((tab["Decisão"] == _DECIDIR).sum())
-    st.subheader(f"Sugestões de mudanças · {len(tab)}" + (f" · {a_decidir} a decidir" if a_decidir else ""))
+    st.subheader(f"Sugestões de mudanças · {len(tab)}" + (f" · {a_decidir} a decidir" if a_decidir else ""),
+                 anchor="sugestoes")
     fontes = base.get("fontes", {})
     st.caption("Uma linha por organização (não eliminadas), com o que ela marcou. LIE federal pelo CNPJ: aprovados até "
                f"{fontes.get('aptos_ate', '?')}, captação até {fontes.get('doacoes_ate', '?')} (o painel oficial "
@@ -231,52 +240,98 @@ def _sugestoes(dados, f):
         st.rerun()
 
 
-def _pendentes_documentos(f, dados):
-    """Pendentes nos documentos: consulta do cartão CNPJ na Receita e aviso por e-mail/WhatsApp."""
-    from regras import avisos, contato, receita
-    from telas import _aviso
-    docs = _calculo._docs(dados) or {}
-    pend = f[f["Situação"] == "Pendente (documentos)"]
-    if pend.empty:
-        return
-    nomes = dict(zip(pend["dig"], pend["Entidade"]))
+def _a_resolver(dados, f, com_docs):
+    """Quadro "A resolver" (pedido da Karine, 15/12/2026): UMA lista numerada, na ordem de ação,
+    todos os passos no mesmo formato e cada um resolvido ali mesmo — inclusive a conferência
+    visual dos documentos, sem ir para a tela Documentos."""
+    ordem = iter(range(1, 20))
+    if st.session_state.get("_rk_msg"):
+        st.success(st.session_state.pop("_rk_msg"))
+    docs, nomes = {}, {}
+    if com_docs:
+        docs = _calculo._docs(dados) or {}
+        pend = f[f["Situação"] == "Pendente (documentos)"]
+        nomes = dict(zip(pend["dig"], pend["Entidade"]))
+        _conferir_documentos(dados, f, docs, nomes, ordem)
+        _avisar_documentos(dados, docs, nomes, ordem)
+    _respostas_que_nao_combinam(dados, f, ordem)
+    _passo_sugestoes(dados, f, ordem)
+    if next(ordem) == 1:
+        st.caption("Nada a resolver agora.")
+    if com_docs:
+        _cartao_outra_data(docs, nomes)
 
-    # 1) Cartão CNPJ emitido em outro dia: a consulta na Receita (depois da inscrição) vale como o cartão
-    cartao = [d for d in nomes if (docs.get(d) or {}).get("cartao_data")]
-    if cartao:
-        if True:  # uma linha dentro de "A resolver" (sem caixa dentro de caixa)
-            cols = st.columns([3, 1], vertical_alignment="center")
-            cols[0].markdown(f":material/badge: **Cartão CNPJ de outra data · {len(cartao)}**  \n"
-                             "A consulta na Receita vale como cartão novo: ATIVA e associação, a organização "
-                             "fica Apta (se não houver outra pendência).")
-            if cols[1].button("Consultar na Receita", icon=":material/travel_explore:", width="stretch",
-                              key="consultar_receita"):
-                with st.spinner(f"Consultando {len(cartao)} CNPJ na Receita..."):
-                    r = receita.consultar(cartao, quem=st.session_state.get("usuario", ""))
-                _calculo._externos.clear()
-                sem = [nomes[d] for d, v in r.items() if not v]
-                st.session_state["receita_msg"] = (f"Consulta feita: {len(r) - len(sem)} de {len(r)}."
-                                                   + (f" Sem resposta da Receita: {', '.join(sem)}." if sem else ""))
-                st.rerun()
-            if st.session_state.get("receita_msg"):
-                st.caption(st.session_state["receita_msg"])
 
-    # 2) Só falta a equipe olhar o documento ("confira visualmente"): aprovar em Documentos
+def _baixar_documentos(dados, f, dig):
+    """Documentos de UMA organização, direto do Wix (ficam só na sessão). None se não achar."""
+    from regras import wix
+    envios = wix.envios_com_documentos()
+    ids = {so_digitos(c): str(i or "") for c, i in zip(dados.get("cnpj", []), dados.get("id_envio", []))}
+    # liga considerando a base inteira, como na tela Documentos (cada envio fica com UMA organização)
+    lig = wix.ligar(envios, [{"chave": d, "id_envio": ids.get(d, ""), "cnpj": d, "emails": [], "nome": n}
+                             for d, n in zip(f["dig"], f["Entidade"])]) if envios else {}
+    envio, _ = lig.get(dig, (None, None))
+    return wix.baixar_envio(envio) if envio else None
+
+
+def _conferir_documentos(dados, f, docs, nomes, ordem):
+    """Só falta a equipe olhar o documento ("confira visualmente"): ver onde olhar, abrir e aprovar aqui."""
+    from regras import processo
+    from telas import documental
     equipe = [d for d in nomes if str((docs.get(d) or {}).get("motivo", "")).startswith("Conferência da equipe")]
-    if equipe:
-        cols = st.columns([3, 1], vertical_alignment="center")
-        cols[0].markdown(f":material/visibility: **Só falta a equipe conferir · {len(equipe)}**  \n"
-                         "Um número de carimbo ou de registro pouco nítido. Confira o documento e aprove.")
-        if (_ui.PAGINAS or {}).get(3) is not None:
-            cols[1].page_link(_ui.PAGINAS[3], label="Abrir Documentos", icon=":material/folder_open:")
+    if not equipe:
+        return
+    with st.expander(f"{next(ordem)}. Conferir os documentos (equipe) · {len(equipe)}", icon=":material/visibility:"):
+        st.caption("A leitura não teve certeza de um carimbo ou de um número de registro. Nada é pedido à "
+                   "organização: veja o que conferir, abra o documento aqui e aprove.")
+        dig = st.selectbox("Organização", equipe, format_func=nomes.get, key="rk_conferir_org")
+        st.markdown("**O que conferir**")
+        for item in (docs.get(dig) or {}).get("confira") or []:
+            st.markdown(f"- {item}")
+        arquivos = st.session_state.get(f"_rk_arq_{dig}")
+        if arquivos is None:
+            if st.button("Abrir os documentos", icon=":material/folder_open:", key=f"rk_abrir_{dig}"):
+                with st.spinner("Baixando os documentos do Wix..."):
+                    try:
+                        st.session_state[f"_rk_arq_{dig}"] = _baixar_documentos(dados, f, dig) or {}
+                    except Exception as erro:
+                        print(f"[resultado] documentos do Wix ({type(erro).__name__})")
+                        st.session_state[f"_rk_arq_{dig}"] = {}
+                st.rerun()
+        elif not any(arquivos.values()):
+            st.warning("Não consegui abrir os documentos desta organização agora. Tente de novo ou use a tela "
+                       "Documentos.")
+            if st.button("Tentar de novo", key=f"rk_denovo_{dig}"):
+                st.session_state.pop(f"_rk_arq_{dig}", None)
+                st.rerun()
+        else:
+            # estatuto e ata primeiro: é neles que ficam os carimbos a conferir
+            ordem_docs = {g: arquivos.get(g, []) for g in ("estatuto", "ata", "cartao_cnpj")}
+            documental._visualizar(ordem_docs, f"rk{dig}")
+        c = st.columns([2, 1], vertical_alignment="center")
+        conferi = c[0].checkbox("Conferi no documento e está certo", key=f"rk_conferi_{dig}")
+        if c[1].button("Aprovar", type="primary", icon=":material/check:", width="stretch",
+                       key=f"rk_aprovar_{dig}", disabled=not conferi):
+            reg = processo.registro(_calculo.estado(), dig)
+            reg["doc_status"] = "aprovada"
+            reg["doc_check"] = {k: True for k, _ in documental._TODAS}
+            _calculo.salvar_estado()
+            st.session_state.pop(f"_rk_arq_{dig}", None)
+            st.session_state["_rk_msg"] = f"{nomes[dig]}: aprovada nos documentos. Já entra no Ranking com posição."
+            st.rerun()
+        st.caption("Se o documento não confere, abra a organização na tela Documentos para pedir a correção.")
 
-    # 3) Aviso por e-mail/WhatsApp com o que falta (e o prazo da nova inscrição)
+
+def _avisar_documentos(dados, docs, nomes, ordem):
+    """Aviso por e-mail/WhatsApp com o que falta nos documentos (e o prazo da nova inscrição)."""
+    from regras import avisos, contato
+    from telas import _aviso
     com_pontos = [d for d in nomes if (docs.get(d) or {}).get("pontos")]
     if not com_pontos:
         return
     feitos = avisos.carregar("documentos")
     sem_aviso = sum(1 for d in com_pontos if not (feitos.get(d) or {}).get("avisada_em"))
-    titulo = f"Avisar as pendentes nos documentos · {len(com_pontos)}"
+    titulo = f"{next(ordem)}. Avisar as pendentes nos documentos · {len(com_pontos)}"
     if sem_aviso:
         titulo += f" · {sem_aviso} sem aviso"
     with st.expander(titulo, icon=":material/forward_to_inbox:"):
@@ -300,6 +355,45 @@ def _pendentes_documentos(f, dados):
                            lambda aviso, d=dig: (avisos.marcar("documentos", d, {**aviso, **extra}),
                                                  _calculo._externos.clear()),
                            whatsapp=zap)
+
+
+def _passo_sugestoes(dados, f, ordem):
+    """Sugestões da LIE em que a nota muda e ninguém decidiu ainda: leva à tabela, logo abaixo do Ranking."""
+    try:
+        tab, _ = _tabela_sugestoes(dados, f)
+    except Exception as erro:  # nunca derruba o Ranking
+        print(f"[resultado] sugestões ({type(erro).__name__})")
+        return
+    if tab is None:
+        return
+    a_decidir = tab[tab["Decisão"] == _DECIDIR]
+    if a_decidir.empty:
+        return
+    with st.expander(f"{next(ordem)}. Decidir as sugestões da LIE · {len(a_decidir)}", icon=":material/edit_note:"):
+        st.caption("Organizações em que a nota da pergunta 22 muda conforme a decisão. Na tabela Sugestões de "
+                   "mudanças, clique duas vezes na coluna Decisão e escolha Aceitar sugestão ou Manter resposta.")
+        for _, r in a_decidir.iterrows():
+            st.markdown(f"- {r['Organização']}: nota da 22 {r['Nota da 22']}")
+        st.markdown("[Ir para a tabela de sugestões](#sugestoes)")
+
+
+def _cartao_outra_data(docs, nomes):
+    """Cartão CNPJ de outro dia: a rotina diária consulta a Receita sozinha; o botão fica para quem tem pressa."""
+    from regras import receita
+    cartao = [d for d in nomes if (docs.get(d) or {}).get("cartao_data")]
+    if not cartao:
+        return
+    cols = st.columns([4, 1], vertical_alignment="center")
+    cols[0].caption(f"Cartão CNPJ de outra data · {len(cartao)}: a rotina diária consulta a Receita sozinha "
+                    "(a consulta vale como cartão novo). Se tiver pressa, consulte agora.")
+    if cols[1].button("Consultar agora", icon=":material/travel_explore:", type="tertiary", key="consultar_receita"):
+        with st.spinner(f"Consultando {len(cartao)} CNPJ na Receita..."):
+            r = receita.consultar(cartao, quem=st.session_state.get("usuario", ""))
+        _calculo._externos.clear()
+        sem = [nomes[d] for d, v in r.items() if not v]
+        st.session_state["_rk_msg"] = (f"Consulta na Receita feita: {len(r) - len(sem)} de {len(r)}."
+                                       + (f" Sem resposta: {', '.join(sem)}." if sem else ""))
+        st.rerun()
 
 
 def mostrar():
@@ -350,9 +444,7 @@ def mostrar():
                      "pergunta não respondida, respostas que não combinam.")
     with st.container(border=True):
         st.markdown("**A resolver**")
-        _respostas_que_nao_combinam(dados, f)
-        if com_docs:
-            _pendentes_documentos(f, dados)
+        _a_resolver(dados, f, com_docs)
 
     # ----------------------- controles -----------------------
     with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):

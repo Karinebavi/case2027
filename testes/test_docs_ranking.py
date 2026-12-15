@@ -101,3 +101,16 @@ def test_eliminada_pelo_estatuto_sai_do_ranking_com_motivo():
     assert r.loc["11.111.111/0001-11", "Posição"] is None
     assert "sem esporte" in r.loc["11.111.111/0001-11", "Motivo"]
     assert r.loc["22.222.222/0001-22", "Posição"] == 1
+
+
+# Karine (15/12/2026): o "A resolver" mostra o que a equipe deve conferir no documento,
+# sem mandar nada à organização.
+def test_so_conferencia_da_equipe_traz_o_que_conferir():
+    dados = pd.DataFrame({"cnpj": ["11111111000111"], "data_envio": ["06/11/2026"],
+                          "cidade": ["Cidade Exemplo"], "uf": ["MG"]})
+    estado = {"11111111000111": {"doc_leitura": {"leitura": _leitura(cartao__situacao_cadastral="")}}}
+    r = doc_status.resultados(estado, dados, receita={})["11111111000111"]
+    assert r["resultado"] == "APTO_COM_AJUSTES"
+    assert r["motivo"].startswith("Conferência da equipe")
+    assert r["pontos"] == []
+    assert r["confira"] == ["Situação cadastral: Não deu para ler a situação cadastral."]
