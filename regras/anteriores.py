@@ -8,7 +8,8 @@ A lista NÃO fica no código (o repositório é público): fica no banco, na cha
 ampliada pela tela Inscrições (colando "Nome<TAB>CNPJ").
 
 Reconhece por CNPJ igual (só os dígitos) ou, quando o nome é praticamente o mesmo
-(para quem está na lista sem CNPJ ou com o CNPJ digitado errado).
+(para quem está na lista sem CNPJ ou com o CNPJ digitado errado). Dois CNPJs válidos
+e diferentes nunca são a mesma organização, mesmo com nome parecido (16/12/2026).
 """
 import difflib
 import json
@@ -103,7 +104,12 @@ def conferir(cnpj, nome, lista=None):
     for x in lista:
         if d and len(d) >= 14 and x.get("cnpj") == d:
             return f"Já participou do CASE ({', '.join(x.get('fontes') or ['ano anterior'])})"
+    from regras import cnpj as cnpj_mod
     for x in lista:
+        # Karine (16/12/2026): APAE da Serra x APAE de Nova Era — nomes quase iguais, CNPJs diferentes.
+        # Os dois CNPJs válidos e diferentes = outra organização; o nome só decide quando falta um deles.
+        if cnpj_mod.valido(d) and cnpj_mod.valido(x.get("cnpj")) and _dig(x.get("cnpj")) != d:
+            continue
         if mesmo_nome(nome, x.get("nome")) >= LIMIAR_NOME:
             return (f"Já participou do CASE ({', '.join(x.get('fontes') or ['ano anterior'])}) — "
                     "reconhecida pelo nome")
