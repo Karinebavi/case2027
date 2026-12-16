@@ -275,51 +275,11 @@ def _baixar_documentos(dados, f, dig):
 
 
 def _conferir_documentos(dados, f, docs, nomes, ordem):
-    """Só falta a equipe olhar o documento ("confira visualmente"): ver onde olhar, abrir e aprovar aqui."""
-    from regras import processo
-    from telas import documental
-    equipe = [d for d in nomes if str((docs.get(d) or {}).get("motivo", "")).startswith("Conferência da equipe")]
-    if not equipe:
-        return
-    with st.expander(f"{next(ordem)}. Conferir os documentos (equipe) · {len(equipe)}", icon=":material/visibility:"):
-        st.caption("A leitura não teve certeza de um carimbo ou de um número de registro. Nada é pedido à "
-                   "organização: veja o que conferir, abra o documento aqui e aprove.")
-        dig = st.selectbox("Organização", equipe, format_func=nomes.get, key="rk_conferir_org")
-        st.markdown("**O que conferir**")
-        for item in (docs.get(dig) or {}).get("confira") or []:
-            st.markdown(f"- {item}")
-        arquivos = st.session_state.get(f"_rk_arq_{dig}")
-        if arquivos is None:
-            if st.button("Abrir os documentos", icon=":material/folder_open:", key=f"rk_abrir_{dig}"):
-                with st.spinner("Baixando os documentos do Wix..."):
-                    try:
-                        st.session_state[f"_rk_arq_{dig}"] = _baixar_documentos(dados, f, dig) or {}
-                    except Exception as erro:
-                        print(f"[resultado] documentos do Wix ({type(erro).__name__})")
-                        st.session_state[f"_rk_arq_{dig}"] = {}
-                st.rerun()
-        elif not any(arquivos.values()):
-            st.warning("Não consegui abrir os documentos desta organização agora. Tente de novo ou use a tela "
-                       "Documentos.")
-            if st.button("Tentar de novo", key=f"rk_denovo_{dig}"):
-                st.session_state.pop(f"_rk_arq_{dig}", None)
-                st.rerun()
-        else:
-            # estatuto e ata primeiro: é neles que ficam os carimbos a conferir
-            ordem_docs = {g: arquivos.get(g, []) for g in ("estatuto", "ata", "cartao_cnpj")}
-            documental._visualizar(ordem_docs, f"rk{dig}")
-        c = st.columns([2, 1], vertical_alignment="center")
-        conferi = c[0].checkbox("Conferi no documento e está certo", key=f"rk_conferi_{dig}")
-        if c[1].button("Aprovar", type="primary", icon=":material/check:", width="stretch",
-                       key=f"rk_aprovar_{dig}", disabled=not conferi):
-            reg = processo.registro(_calculo.estado(), dig)
-            reg["doc_status"] = "aprovada"
-            reg["doc_check"] = {k: True for k, _ in documental._TODAS}
-            _calculo.salvar_estado()
-            st.session_state.pop(f"_rk_arq_{dig}", None)
-            st.session_state["_rk_msg"] = f"{nomes[dig]}: aprovada nos documentos. Já entra no Ranking com posição."
-            st.rerun()
-        st.caption("Se o documento não confere, abra a organização na tela Documentos para pedir a correção.")
+    """Só falta a equipe olhar o documento: ver onde olhar, abrir e aprovar aqui (telas/_conferir.py)."""
+    from telas import _conferir
+    if _conferir.da_equipe(docs, nomes):
+        _conferir.caixa(docs, nomes, lambda d: _baixar_documentos(dados, f, d),
+                        titulo=f"{next(ordem)}. Conferir os documentos (equipe)", chave="rk")
 
 
 def _avisar_documentos(dados, docs, nomes, ordem):

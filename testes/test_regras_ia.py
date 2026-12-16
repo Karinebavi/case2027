@@ -195,9 +195,12 @@ def test_carimbo_ilegivel_e_confira_visualmente_nunca_pendencia():
     assert _status(_av(L), "cartorio", "ata") == ["CONFIRA"]
 
 
-def test_numero_incerto_no_carimbo_pede_conferencia_visual():
+# Karine (16/12/2026): registro encontrado com dígito/selo pouco nítido é detalhe
+def test_numero_incerto_no_carimbo_e_so_detalhe():
     L = _leitura(atas__0__registro=_reg(incertezas="AV 45 ou 46"))
-    assert "CONFIRA" in _status(_av(L), "cartorio", "ata")
+    av = _av(L)
+    assert set(_status(av, "cartorio", "ata")) == {"OK"}
+    assert av["resultado"] == "APTO"
 
 
 def test_cartorio_que_nao_e_pessoa_juridica_e_atencao():
@@ -206,9 +209,12 @@ def test_cartorio_que_nao_e_pessoa_juridica_e_atencao():
     assert _status(_av(L), "cartorio", "Registro do estatuto") == ["ATENCAO"]
 
 
-def test_cartorio_em_outra_cidade_e_atencao():
+# Karine (16/12/2026): cartório da comarca vizinha é detalhe
+def test_cartorio_em_outra_cidade_e_so_detalhe():
     L = _leitura(atas__0__registro=_reg(cidade_cartorio="Outra Cidade/MG"))
-    assert _status(_av(L), "cartorio", "Cidade") == ["ATENCAO"]
+    av = _av(L)
+    assert _status(av, "cartorio", "Cidade") == ["OK"]
+    assert av["resultado"] == "APTO"
 
 
 @pytest.mark.parametrize("campo", ["cartao", "estatuto", "atas"])

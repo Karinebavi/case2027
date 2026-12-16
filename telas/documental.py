@@ -306,6 +306,7 @@ def mostrar():
     linhas = _situacao(pool, estado, ligacoes, wix_ok)
 
     _metricas(linhas, f, wix_ok)
+    _para_conferir(dados, pool, ligacoes)
     _lote(linhas, estado)
     _baixar_todos(linhas, estado)
     st.caption("Os avisos às pendentes (e-mail e WhatsApp) ficam no Ranking, em \"A resolver\".")
@@ -318,6 +319,19 @@ def mostrar():
         st.caption("Clique numa linha do quadro para ver o detalhe e decidir.")
 
     _banco_descartadas(f)
+
+
+def _para_conferir(dados, pool, ligacoes):
+    """Topo da tela (pedido da Karine, 16/12/2026): as que só esperam a equipe conferir, resolvidas aqui."""
+    from telas import _conferir
+    try:
+        docs = _calculo._docs(dados) or {}
+    except Exception as erro:  # nunca derruba a tela
+        print(f"[documental] conferência ({type(erro).__name__})")
+        return
+    nomes = dict(zip(pool["dig"], pool["Entidade"]))
+    _conferir.caixa(docs, nomes, lambda d: wix.baixar_envio(ligacoes[d][0]) if ligacoes.get(d, (None,))[0] else None,
+                    titulo="Para a equipe conferir", chave="doc")
 
 
 def _pontos_lidos(auto):
