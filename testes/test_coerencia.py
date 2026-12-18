@@ -52,7 +52,7 @@ def test_ranking_mostra_a_lista_e_a_caixa_de_email(monkeypatch):
     monkeypatch.setenv("CASE_TESTE", "1")
     at = AppTest.from_string(_TELA, default_timeout=120).run()
     assert not at.exception, [e.value for e in at.exception]
-    assert any("não combinam" in e.label for e in at.expander)
+    assert any("Confirmar as respostas 21/22" in e.label for e in at.expander)
     assert any("Lei de Incentivo ao Esporte" in t.value for t in at.text_area)
 
 

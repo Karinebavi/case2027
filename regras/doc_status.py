@@ -43,7 +43,7 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
     for d, (data_env, cid) in insc.items():
         reg = estado.get(d) or {}
         lido = (reg.get("doc_leitura") or {}).get("leitura")
-        motivo, pontos, cartao_data, cartao_receita = "", [], False, ""
+        motivo, pontos, cartao_data, cartao_receita, confira = "", [], False, "", []
         if reg.get("doc_status") == "aprovada":
             res, motivo = APTO, "aprovada pela equipe"
         elif reg.get("doc_status") == "excluida":
@@ -64,6 +64,8 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
                 # "Confira visualmente" é tarefa da equipe (olhar o documento), não da organização:
                 # fica fora do aviso; se só sobrar isso, a pendência é da equipe (aprovar em Documentos)
                 pontos = [f"{i['item']}: {i['motivo']}" for i in av["itens"] if i["status"] not in ("OK", "CONFIRA")]
+                # o que a equipe precisa olhar no documento (onde e o que conferir)
+                confira = [f"{i['item']}: {i['motivo']}" for i in av["itens"] if i["status"] == "CONFIRA"]
                 if res == AJUSTES and not pontos:
                     motivo = "Conferência da equipe: " + motivo
                 # cartão de outro dia: a consulta na Receita pode resolver sem reenvio
@@ -80,5 +82,5 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
             aviso = f"avisada em {str(a['avisada_em'])[:5]}" + \
                     (f" · {_ESPERA[a['espera']]}" if a.get("espera") in _ESPERA else "")
         saida[d] = {"resultado": res, "motivo": motivo, "aviso": aviso, "pontos": pontos,
-                    "cartao_data": cartao_data, "cartao_receita": cartao_receita}
+                    "cartao_data": cartao_data, "cartao_receita": cartao_receita, "confira": confira}
     return saida

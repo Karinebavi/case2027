@@ -25,8 +25,9 @@ Regras combinadas com a Karine (06/11/2026):
   hoje = Atenção: pedir a ata da eleição da nova diretoria, registrada.
 - Cartório: só vale registro/averbação em Registro Civil de Pessoas Jurídicas.
   "Só protocolado" ou sem registro = Pendência. Carimbo que existe mas não dá
-  para ler = Confira visualmente (nunca Pendência). Cidade do cartório diferente
-  da sede = Atenção.
+  para ler = Confira visualmente (nunca Pendência). Karine (16/12/2026): registro
+  encontrado com dígito/selo pouco nítido e cidade do cartório diferente da sede
+  (comarca vizinha) = detalhe, não tiram a aptidão.
 """
 import datetime as dt
 import re
@@ -322,9 +323,10 @@ def _registro(peca, reg, sede, bloco="cartorio"):
         else:
             itens.append(_item(bloco, f"Registro {de}", OK, f"Registrado: {dados}.", ev))
         if reg.get("incertezas"):
-            itens.append(_item(bloco, f"Números do registro {de}", CONFIRA,
-                               f"Confira no carimbo ({reg.get('posicao_na_pagina') or 'página indicada'}): "
-                               f"{reg['incertezas']}", ev))
+            # Karine (16/12/2026): o registro existe; dígito/selo pouco nítido é detalhe, não tira a aptidão
+            itens.append(_item(bloco, f"Números do registro {de}", OK,
+                               f"Detalhe, não afeta a aptidão: no carimbo "
+                               f"({reg.get('posicao_na_pagina') or 'página indicada'}), {reg['incertezas']}", ev))
     elif sit == "ilegivel":
         itens.append(_item(bloco, f"Registro {de}", CONFIRA,
                            f"Há carimbo de cartório, mas não dá para ler "
@@ -337,8 +339,10 @@ def _registro(peca, reg, sede, bloco="cartorio"):
                            f"Sem registro em cartório ({peca} enviado) — precisa estar registrado.", ev))
     cid = _cidade(reg.get("cidade_cartorio"))
     if sit == "registrado" and cid and sede and cid != _cidade(sede):
-        itens.append(_item(bloco, f"Cidade do cartório ({peca})", ATENCAO,
-                           f"Cartório em {reg.get('cidade_cartorio')}, sede em {sede}.", ev))
+        # Karine (16/12/2026): quase sempre é o cartório da comarca vizinha — detalhe, não tira a aptidão
+        itens.append(_item(bloco, f"Cidade do cartório ({peca})", OK,
+                           f"Detalhe, não afeta a aptidão: cartório em {reg.get('cidade_cartorio')}, sede em {sede}.",
+                           ev))
     return itens
 
 
