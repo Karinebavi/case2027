@@ -41,6 +41,8 @@ DOC_COR = {"Apta": "background-color:#E4F1E8;color:#1B5E20;font-weight:600",
            "Com ajustes": "background-color:#FBF1DD;color:#7A5412;font-weight:600",
            "Não apta": "background-color:#F6E4E4;color:#8A2A2A;font-weight:600",
            "Eliminada": "background-color:#F6E4E4;color:#8A2A2A;font-weight:600",
+           "Sem esporte": "background-color:#F6E4E4;color:#8A2A2A;font-weight:600",
+           "—": "color:#9A9A9A",
            "Não lida": "background-color:#ECECEC;color:#555555"}
 BLOCO_COL = {"b1": "Elaboração", "b2": "Execução", "b3": "Equipe", "b4": "Receita",
              "b5": "Infra adm.", "b6": "Infra esp.", "b7": "Digital"}
@@ -467,12 +469,17 @@ def mostrar():
 
     disp = vista.copy()
     if com_docs:
-        disp["Documentos"] = disp["Documentos"].map(lambda r: DOC_ROTULO.get(r, ""))
+        # Eliminada (pelas perguntas, CNPJ novo ou edição anterior): os documentos não contam e não se pede
+        # nada a ela (pedido da Karine, 18/12/2026) — mostra "—", sem "Não apta"/"Apta"/"Não lida" que confundem.
+        # Só quando o próprio estatuto é o motivo (sem esporte) a coluna diz isso.
+        elim = disp["Situação"] == "Eliminada"
+        disp["Documentos"] = [("Sem esporte" if r == "ELIMINADA" else "—") if e else DOC_ROTULO.get(r, "")
+                              for r, e in zip(disp["Documentos"], elim)]
         receita_col = disp["Cartão Receita"] if "Cartão Receita" in disp.columns else [""] * len(disp)
-        disp["Pendência"] = [" · ".join(x for x in [str(m or "") if s in PENDENTES else "", str(a or ""),
-                                                  str(cr or "")] if x)
-                             for s, m, a, cr in zip(disp["Situação"], disp["Docs motivo"], disp["Aviso"],
-                                                    receita_col)]
+        disp["Pendência"] = ["" if e else " · ".join(x for x in [str(m or "") if s in PENDENTES else "",
+                                                                 str(a or ""), str(cr or "")] if x)
+                             for e, s, m, a, cr in zip(elim, disp["Situação"], disp["Docs motivo"], disp["Aviso"],
+                                                       receita_col)]
     else:
         disp["Documentos"], disp["Pendência"] = "", ""
     resp_cols, pts_cols, nao_reconhecida = [], [], {}
@@ -540,7 +547,7 @@ def mostrar():
                                             help="Organização numa cidade de atuação da Vale (só destaque; "
                                                  "não muda nota nem posição)."),
         "Documentos": st.column_config.TextColumn("Documentos", width="small",
-                                                  help="Resultado da análise dos documentos. Só a Apta tem posição."),
+                                                  help="Resultado da análise dos documentos. Só a Apta tem posição. Eliminada aparece com \"—\" (os documentos não contam); \"Sem esporte\" quando o estatuto é o motivo da eliminação."),
         "Pendência": st.column_config.TextColumn("Pendência", width="large",
                                                  help="O que falta nos documentos e o aviso enviado "
                                                       "(e-mail/WhatsApp, aguardando resposta ou nova inscrição)."),
