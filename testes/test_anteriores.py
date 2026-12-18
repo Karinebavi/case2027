@@ -16,6 +16,13 @@ def test_reconhece_por_cnpj_e_por_nome():
     assert anteriores.conferir("", "Instituto Amigos do Bairro Novo", LISTA) == ""
 
 
+# Karine (16/12/2026): nome quase igual (APAE de outra cidade), mas CNPJs válidos e diferentes
+def test_cnpjs_validos_e_diferentes_nao_sao_a_mesma_organizacao():
+    outro = cnpj_mod.completar("445556660001")
+    assert anteriores.conferir(outro, "Associação Esportiva Exemplo", LISTA) == ""
+    assert "pelo nome" in anteriores.conferir("12.345", "Associação Esportiva Exemplo", LISTA)  # CNPJ errado
+
+
 def test_le_a_lista_colada_como_na_planilha():
     itens = anteriores.ler_colado("5º ESPORTE CLUBE EXEMPLO (repescagem)\t13.631.118.000.1-60\n\n"
                                   "INSTITUTO EXEMPLO\t47002273/0001-39")
