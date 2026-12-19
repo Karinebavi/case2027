@@ -506,12 +506,13 @@ def mostrar():
     acao = st.container()
     disp = vista.copy()
     if com_docs:
-        # Eliminada (pelas perguntas, CNPJ novo ou edição anterior): os documentos não contam e não se pede
-        # nada a ela (pedido da Karine, 18/12/2026) — mostra "—", sem "Não apta"/"Apta"/"Não lida" que confundem.
-        # Só quando o próprio estatuto é o motivo (sem esporte) a coluna diz isso.
         elim = disp["Situação"] == "Eliminada"
-        disp["Documentos"] = [("Sem esporte" if r == "ELIMINADA" else "—") if e else DOC_ROTULO.get(r, "")
-                              for r, e in zip(disp["Documentos"], elim)]
+        estado = _calculo.estado()
+        disp["Documentos"] = [
+            "Sem esporte" if res == "ELIMINADA" else
+            "Só OCR" if res == "NAO_LIDA" and (estado.get(dig) or {}).get("doc_auto") else
+            DOC_ROTULO.get(res, "")
+            for res, dig in zip(disp["Documentos"], disp["dig"])]
         receita_col = disp["Cartão Receita"] if "Cartão Receita" in disp.columns else [""] * len(disp)
         disp["Pendência"] = ["" if e else " · ".join(x for x in [str(m or "") if s in PENDENTES else "",
                                                                  str(a or ""), str(cr or "")] if x)
@@ -584,7 +585,7 @@ def mostrar():
                                             help="Organização numa cidade de atuação da Vale (só destaque; "
                                                  "não muda nota nem posição)."),
         "Documentos": st.column_config.TextColumn("Documentos", width="small",
-                                                  help="Resultado da análise dos documentos. Só a Apta tem posição. Eliminada aparece com \"—\" (os documentos não contam); \"Sem esporte\" quando o estatuto é o motivo da eliminação."),
+                                                  help="Aptidão documental e classificação são independentes. Selecione a linha e abra o prontuário."),
         "Pendência": st.column_config.TextColumn("Pendência", width="large",
                                                  help="O que falta nos documentos e o aviso enviado "
                                                       "(e-mail/WhatsApp, aguardando resposta ou nova inscrição)."),
@@ -622,7 +623,7 @@ def mostrar():
         escolhida = vista.iloc[linhas[0]]
         with acao:
             with st.container(horizontal=True, vertical_alignment="center"):
-                if 3 in _ui.PAGINAS and escolhida["Status"] != "Eliminada" and escolhida["dig"]:
+                if 3 in _ui.PAGINAS and escolhida["dig"]:
                     if st.button("Prontuário", icon=":material/folder_open:", type="primary"):
                         ss["_abrir_cnpj"] = escolhida["dig"]
                         ss["_origem_ranking"] = True

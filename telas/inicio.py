@@ -48,8 +48,7 @@ def mostrar():
     f = _calculo.funil_df(dados, st.session_state["mapa"], st.session_state.get("vagas", 10), 30)
     ativas = f[f["Status"] != "Eliminada"]
     docs = _calculo._docs(dados)
-    from telas import _conferir
-    conferir = _conferir.da_equipe(docs, ativas["dig"])
+    conferir = [d for d in ativas["dig"] if docs.get(d, {}).get("confira")]
     cards = st.columns(3)
     for col, label, n in zip(cards, ["Com posição", "Sem posição", "Eliminadas"],
                              [ativas["Posição"].count(), ativas["Posição"].isna().sum(), len(f)-len(ativas)]):
@@ -87,7 +86,7 @@ def mostrar():
     st.subheader("O que fazer agora")
     tarefas = [
         ("Ver pendências", "Sem posição", int(ativas["Posição"].isna().sum()), "sem posição no Ranking"),
-        ("Conferir documentos", "Conferir", len(conferir), "aguardando apenas a conferência da equipe"),
+        ("Conferir documentos", "Conferir", len(conferir), "com itens para a equipe conferir"),
         ("Abrir fila", "Na fila", fila if wix_ok else None, "aguardando leitura"),
     ]
     for nome, filtro, quantidade, ajuda in tarefas:

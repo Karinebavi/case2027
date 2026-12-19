@@ -132,3 +132,21 @@ def test_receita_resolve_data_ilegivel_sem_conferencia():
     r = doc_status.resultados(estado, dados, receita={dig: _rf()})[dig]
     assert r["resultado"] == "APTO_COM_AJUSTES" and not r["cartao_data"]
     assert len(r["confira"]) == 1 and "Data de abertura" in r["confira"][0]
+
+def test_revisao_exige_versao_e_artigo_de_finalidades():
+    dig = "22222222000122"
+    dados = pd.DataFrame({"cnpj": [dig], "id_envio": ["abc"], "data_fundacao": ["2077-07-13"],
+                          "estatuto": ["Não"], "disponibilidade": ["Não"]})
+    fin = {"local": "prerrogativas", "artigo": "Art. 2", "trecho": "Promoção do esporte"}
+    rev = {"versao": "abc|1", "abertura": "2009-11-12", "data_original": "2077-07-13",
+           "data_leitura": "01/12/2026",
+           "leitura_revisada": {"leitura": {"estatuto": {"finalidade": fin}}}}
+    estado = {dig: {"doc_auto": {"versao": "abc|1"}, "doc_leitura": {"data": "01/12/2026"},
+                    "doc_revisao": rev}}
+    assert doc_status.dados_conferidos(dados, estado).iloc[0].estatuto == "Não"
+    fin["local"] = "artigo_de_finalidades"
+    r = doc_status.dados_conferidos(dados, estado).iloc[0]
+    assert r.estatuto == "Sim" and r.data_fundacao == "2009-11-12" and r.disponibilidade == "Não"
+    assert dados.iloc[0].estatuto == "Não" and dados.iloc[0].data_fundacao == "2077-07-13"
+    estado[dig]["doc_auto"]["versao"] = "abc|2"
+    assert doc_status.dados_conferidos(dados, estado).equals(dados)

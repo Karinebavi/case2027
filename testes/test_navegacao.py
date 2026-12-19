@@ -33,7 +33,7 @@ if "dados" not in st.session_state:
     ("analises", ["Planilha", "Organizações"]),
     ("entrevistas", ["Realizar entrevista", "Agenda"]),
     ("fichas", ["Comunicação", "Reservas", "Dentro das vagas"]),
-    ("documental", ["Consulta CNPJ", "Leitura manual", "Relatórios", "Descartadas", "Organizações"]),
+    ("documental", ["Eliminadas", "Consulta CNPJ", "Leitura manual", "Relatórios", "Descartadas", "Organizações"]),
 ])
 def test_secoes(pagina, areas, monkeypatch):
     from regras import nuvem, wix, acompanhamento

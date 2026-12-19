@@ -330,6 +330,9 @@ def _registro(peca, reg, sede, bloco="cartorio"):
             itens.append(_item(bloco, f"Números do registro {de}", OK,
                                f"Detalhe, não afeta a aptidão: no carimbo "
                                f"({reg.get('posicao_na_pagina') or 'página indicada'}), {reg['incertezas']}", ev))
+    elif sit == "a_conferir":
+        itens.append(_item(bloco, f"Registro {de}", CONFIRA,
+                           "Confirmar o registro no original. " + (reg.get("posicao_na_pagina") or ""), ev))
     elif sit == "ilegivel":
         itens.append(_item(bloco, f"Registro {de}", CONFIRA,
                            f"Há carimbo de cartório, mas não dá para ler "

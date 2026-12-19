@@ -24,6 +24,42 @@ ROTULO = {APTO: "Apta", AJUSTES: "Com ajustes", NAO_APTO: "Não apta", NAO_LIDA:
 _ESPERA = {"resposta": "aguardando resposta", "nova_inscricao": "aguardando nova inscrição"}
 
 
+def revisao(reg):
+    """Só considera a evidência revista para a versão em que ela foi constatada."""
+    rev = reg.get("doc_revisao") or {}
+    versao = (reg.get("doc_auto") or {}).get("versao")
+    if (versao and rev.get("versao") == versao and rev.get("data_leitura")
+            and rev["data_leitura"] == (reg.get("doc_leitura") or {}).get("data")):
+        return rev
+    return {}
+
+
+def leitura_atual(reg):
+    return revisao(reg).get("leitura_revisada") or reg.get("doc_leitura") or {}
+
+
+def dados_conferidos(dados, estado):
+    """Corrige apenas a cópia de cálculo e somente no envio conferido."""
+    if "id_envio" not in dados or "cnpj" not in dados:
+        return dados
+    ajustes = {d: revisao(r) for d, r in estado.items() if r.get("doc_revisao")}
+    if not ajustes:
+        return dados
+    saida = dados.copy()
+    for i, row in dados.iterrows():
+        rev = ajustes.get(so_digitos(row["cnpj"]))
+        if not rev or not row["id_envio"] or row["id_envio"] != rev["versao"].split("|")[0]:
+            continue
+        if rev.get("abertura") and str(row.get("data_fundacao")) == rev.get("data_original"):
+            saida.at[i, "data_fundacao"] = rev["abertura"]
+        est = (leitura_atual(estado[so_digitos(row["cnpj"])]).get("leitura") or {}).get("estatuto") or {}
+        fin = est.get("finalidade") or {}
+        if (rev.get("leitura_revisada") and fin.get("local") == "artigo_de_finalidades"
+                and fin.get("artigo") and fin.get("trecho")):
+            saida.at[i, "estatuto"] = "Sim"
+    return saida
+
+
 def _inscricoes(dados):
     """cnpj -> (data de envio, cidade/UF) da inscrição mais recente."""
     saida = {}
@@ -42,7 +78,7 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
     saida = {}
     for d, (data_env, cid) in insc.items():
         reg = estado.get(d) or {}
-        lido = (reg.get("doc_leitura") or {}).get("leitura")
+        lido = leitura_atual(reg).get("leitura")
         motivo, pontos, cartao_data, cartao_receita, confira = "", [], False, "", []
         if reg.get("doc_status") == "aprovada":
             res, motivo = APTO, "aprovada pela equipe"

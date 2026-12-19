@@ -26,7 +26,8 @@ def processar(dados, mapa, vagas):
     # as listas do banco entram na chave do cache: mudou alguma, refaz a conta
     versao = json.dumps([anteriores.carregar(), areas.carregar(), lie.decisoes()], sort_keys=True,
                         ensure_ascii=False)
-    scored = _pontuar(dados, mapa, versao)
+    from regras.doc_status import dados_conferidos
+    scored = _pontuar(dados_conferidos(dados, estado()), mapa, versao)
     # Documentos são requisito (08/12/2026): só a APTA nos documentos ganha posição
     return classificacao.classificar(scored, vagas, docs=_docs(dados))
 

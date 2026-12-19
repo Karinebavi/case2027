@@ -122,7 +122,8 @@ def _versao(envio):
 def _auto_atual(reg, dig):
     """Resumo da análise com as REGRAS ATUAIS: se há a leitura da IA guardada, as regras
     são reaplicadas sobre ela (mudou uma regra, o quadro acompanha sem nova leitura)."""
-    auto, lido = reg.get("doc_auto"), reg.get("doc_leitura")
+    from regras.doc_status import leitura_atual
+    auto, lido = reg.get("doc_auto"), leitura_atual(reg)
     if not (auto and lido and lido.get("leitura")):
         return auto
     try:
@@ -208,7 +209,8 @@ def _guardar(reg, analise, arquivos, origem, como, versao, info_ia=None):
 def _relatorio(reg, dig, nome, insc=None, embutido=False):
     """HTML do relatório da entidade (da leitura da IA guardada) ou None.
     insc = (data_inscricao, cidade_uf) já lidos, quando chamado fora do script da tela."""
-    lido = reg.get("doc_leitura")
+    from regras.doc_status import leitura_atual
+    lido = leitura_atual(reg)
     if not lido:
         return None
     from leitura import relatorio
@@ -305,8 +307,13 @@ def mostrar():
     vagas = int(st.session_state.get("vagas", 10))
     pool_size = int(st.session_state.get("pool_fase2", 30))
     f = _calculo.funil_df(dados, mapa, vagas, pool_size)
+    eliminadas = f[f["Situação"] == "Eliminada"]
+    if ss.get("_doc_sel") and ss["_doc_sel"] in set(eliminadas["dig"]):
+        abrir = ss.pop("_doc_sel")
+        ss["doc_area"] = "Eliminadas"
+        ss["elim_org"] = abrir
     pool = funil.pool_documental(f)
-    if len(pool) == 0:
+    if len(pool) == 0 and eliminadas.empty:
         st.info("Nenhuma organização na análise. Confira o Ranking.")
         _banco_descartadas(f)
         return
@@ -319,20 +326,22 @@ def mostrar():
     wix_ok, contatos, ligacoes = vinculos(dados, f)
     linhas = _situacao(pool, estado, ligacoes, wix_ok)
 
-    from telas import _conferir
     docs = _calculo._docs(dados)
     posicoes = dict(zip(pool["dig"], pool["Posição"]))
     for linha in linhas:
         linha["ranking"] = posicoes.get(linha["dig"])
-    equipe = set(_conferir.da_equipe(docs, pool["dig"]))
+    equipe = {d for d in pool["dig"] if docs.get(d, {}).get("confira")}
     sem_posicao = set(pool.loc[pool["Posição"].isna(), "dig"])
     opcoes = ["Todas", "Na fila", "Conferir", "Sem posição", "Reenvios"]
     selecionada = ss.get("_doc_sel")
     if not selecionada:
         if filtro:
             ss["doc_area"] = "Organizações"
-        secao = st.segmented_control("Área", ["Organizações", "Consulta CNPJ", "Leitura manual", "Relatórios", "Descartadas"],
+        secao = st.segmented_control("Área", ["Organizações", "Eliminadas", "Consulta CNPJ", "Leitura manual", "Relatórios", "Descartadas"],
                                      default="Organizações", key="doc_area", label_visibility="collapsed")
+        if secao == "Eliminadas":
+            _eliminadas(eliminadas, estado, dados, f)
+            return
         if secao == "Consulta CNPJ":
             from telas.resultado import consulta_cnpj
             consulta_cnpj(dados, f)
@@ -702,6 +711,7 @@ def _detalhe(f, linha, estado, contatos):
 
     with st.container(border=True):
         st.subheader(str(r["Entidade"]))
+        _mostrar_revisao(reg)
         st.caption(f"{_cnpj_fmt(dig)} · {linha['situacao']}")
         if linha["envio"]:
             origem = f"no Wix (ligados pelo {linha['como']})"
@@ -748,7 +758,11 @@ def _detalhe(f, linha, estado, contatos):
         if aba == "Decisão":
             if linha["precisa"] and auto and not linha["novo"]:
                 st.warning("Apenas o texto foi extraído. A análise documental ainda não está concluída.")
-            motivo = (_calculo._docs(st.session_state["dados"]).get(dig) or {}).get("motivo")
+            doc = _calculo._docs(st.session_state["dados"]).get(dig) or {}
+            motivo = doc.get("motivo")
+            if doc.get("confira") and doc.get("pontos"):
+                st.warning("Conferência da equipe · " + " · ".join(doc["confira"]) +
+                           " As demais pendências também precisam ser resolvidas antes de aprovar.")
             if motivo:
                 st.info(motivo)
             if auto:
@@ -1039,6 +1053,9 @@ def _visualizar(arquivos, dig):
     dados = next((b for n, b in todos if n == escolha), None)
     if not dados:
         return
+    if escolha.lower().endswith(".docx"):
+        st.download_button("Baixar documento Word", dados, escolha, key=f"word_ver_{dig}")
+        return
     if texto_mod._eh_imagem(dados):
         st.image(_girar(dados, _GIROS[giro]), width="stretch")
         st.caption(escolha)
@@ -1143,6 +1160,85 @@ def _leitura_ia(arquivos, dig, nome):
 
 
 # ------------------------------------------------------------------ descartadas
+
+def _mostrar_revisao(reg):
+    from regras.doc_status import revisao
+    rev = revisao(reg)
+    if rev.get("nota"):
+        st.info(rev["nota"])
+
+
+def _eliminadas(eliminadas, estado, dados, f):
+    from telas import resultado
+    from regras import avisos, receita
+    from regras.pontuacao import parse_data
+    ss = st.session_state
+    if ss.get("_origem_ranking") and 2 in _ui.PAGINAS and st.button("Voltar ao Ranking"):
+        ss.pop("_origem_ranking", None)
+        st.switch_page(_ui.PAGINAS[2])
+    if eliminadas.empty:
+        st.info("Nenhuma organização eliminada.")
+        return
+    nomes = dict(zip(eliminadas["dig"], eliminadas["Entidade"]))
+    st.caption(f"{len(nomes)} eliminadas · Pesquise pelo nome para conferir a inscrição e os documentos.")
+    dig = st.selectbox("Organização eliminada", sorted(nomes, key=lambda d: nomes[d].strip().casefold()),
+                       format_func=nomes.get, key="elim_org")
+    r = eliminadas[eliminadas["dig"] == dig].iloc[0]
+    reg = estado.get(dig) or {}
+    auto = _auto_atual(reg, dig) or {}
+    st.warning(f"Eliminação no Ranking · {r['Motivo']}")
+    _mostrar_revisao(reg)
+    leitura = (reg.get("doc_leitura") or {}).get("leitura") or {}
+    rotulo = resultado.DOC_ROTULO.get(r.get("Documentos"), "Sem análise")
+    if not leitura and auto:
+        rotulo = "Somente leitura automática (OCR)"
+    st.markdown(f"**Documentos · {rotulo}**")
+    if r.get("Docs motivo"):
+        st.write(r["Docs motivo"])
+    consulta = receita.carregar_todas().get(dig) or {}
+    abertura = parse_data(consulta.get("data_abertura") or "")
+    declarada = parse_data(r.get("_data_fundacao") or "")
+    if abertura and declarada and abertura != declarada:
+        st.info(f"Data informada na inscrição {declarada:%d/%m/%Y} · "
+                f"Abertura no cadastro do CNPJ {abertura:%d/%m/%Y}.")
+    if consulta:
+        with st.expander("Consulta do CNPJ"):
+            st.caption(receita.resumo(consulta))
+            st.download_button("Baixar comprovante da consulta", receita.comprovante_pdf(dig, consulta, nomes[dig]),
+                               "consulta_cnpj.pdf", "application/pdf", on_click="ignore")
+    if r.get("Documentos") == "APTO" and "19. Sem 2h" in str(r["Motivo"]):
+        from telas import _aviso
+        with st.expander("Confirmar disponibilidade para a mentoria"):
+            linha = dados[dados["cnpj"].map(so_digitos) == dig].iloc[-1].to_dict()
+            nome = nomes[dig].strip()
+            msg = (f"Olá, equipe do {nome}! Na inscrição do CASE 2027 consta que a organização não dispõe de "
+                   "duas horas semanais para a mentoria. Podem confirmar se essa informação está correta ou "
+                   "se houve engano no preenchimento? Obrigada, equipe CASE.")
+            _aviso.caixa_email(f"disp_{dig}", linha, "CASE 2027 · Disponibilidade para mentoria",
+                               msg, avisos.carregar("disponibilidade").get(dig),
+                               lambda aviso: avisos.marcar("disponibilidade", dig, aviso), whatsapp=msg)
+    if auto:
+        _cartoes(auto, dig)
+    else:
+        st.info("Ainda não há análise salva.")
+    chave = "_elim_arquivos"
+    if st.button("Abrir documentos originais") or ss.pop(f"abrir_docs_{dig}", False):
+        ss.pop(chave, None)
+        try:
+            ss[chave] = (dig, resultado._baixar_documentos(dados, f, dig) or {})
+        except Exception:
+            st.warning("Não foi possível acessar os documentos no Wix agora.")
+    if ss.get(chave, (None,))[0] == dig:
+        arquivos = ss[chave][1]
+        if not any(arquivos.values()):
+            st.info("Nenhum arquivo disponível no Wix.")
+            return
+        salto = ss.pop(f"jump_{dig}", None)
+        if salto:
+            ss[f"verpdf_{dig}"] = salto["arquivo"]
+            ss[f"verpg_{dig}"] = int(salto["pagina"])
+        _visualizar(arquivos, dig)
+
 
 def _banco_descartadas(f):
     desc = funil.descartadas(f)
