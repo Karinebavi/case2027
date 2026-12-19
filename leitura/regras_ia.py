@@ -184,7 +184,10 @@ def _cartao(L, insc):
     # ATIVA e associação -> vale como o cartão do dia (a organização não precisa reenviar).
     receita_ok = (str(rf.get("situacao", "")).upper().startswith("ATIVA") and rf_dia and di and rf_dia >= di
                   and not str(rf.get("natureza_codigo", "")).startswith("2"))
-    if em and di and em != di and receita_ok:
+    if not em and receita_ok and str(rf.get("natureza_codigo") or "").strip():
+        itens.append(_item("cartao", "Data de emissão", OK,
+                           f"Data ilegível no cartão. CNPJ confirmado na Receita em {_br(rf_dia)} (ATIVA).", ev))
+    elif em and di and em != di and receita_ok:
         itens.append(_item("cartao", "Data de emissão", OK,
                            f"Cartão de {_br(em)}; confirmado na Receita em {_br(rf_dia)}: ATIVA "
                            f"({rf.get('natureza') or 'associação'}).", ev))

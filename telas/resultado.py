@@ -361,8 +361,8 @@ def _cartao_outra_data(docs, nomes):
     if not cartao:
         return
     cols = st.columns([4, 1], vertical_alignment="center")
-    cols[0].caption(f"Cartão CNPJ de outra data · {len(cartao)}: a rotina diária consulta a Receita sozinha "
-                    "(a consulta vale como cartão novo). Se tiver pressa, consulte agora.")
+    cols[0].caption(f"CNPJ com data de emissão diferente ou ilegível · {len(cartao)}. "
+                    "Uma consulta válida resolve a data sem pedir novo cartão.")
     if cols[1].button("Consultar agora", icon=":material/travel_explore:", type="tertiary", key="consultar_receita"):
         with st.spinner(f"Consultando {len(cartao)} CNPJ na Receita..."):
             r = receita.consultar(cartao, quem=st.session_state.get("usuario", ""))

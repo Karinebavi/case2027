@@ -114,3 +114,21 @@ def test_so_conferencia_da_equipe_traz_o_que_conferir():
     assert r["motivo"].startswith("Conferência da equipe")
     assert r["pontos"] == []
     assert r["confira"] == ["Situação cadastral: Não deu para ler a situação cadastral."]
+
+
+def test_receita_resolve_data_ilegivel_sem_conferencia():
+    dig = "22222222000122"
+    dados = pd.DataFrame({"cnpj": [dig], "data_envio": ["06/11/2026"],
+                          "cidade": ["Cidade Exemplo"], "uf": ["MG"]})
+    estado = {dig: {"doc_leitura": {"leitura": _leitura(cartao__data_emissao=None)}}}
+    for rf in (None, _rf(quando="01/11/2026"), _rf(situacao="BAIXADA"),
+               _rf(natureza_codigo="2062"), _rf(natureza_codigo=None)):
+        r = doc_status.resultados(estado, dados, receita={dig: rf})[dig]
+        assert r["cartao_data"] and r["confira"]
+    r = doc_status.resultados(estado, dados, receita={dig: _rf()})[dig]
+    assert r["resultado"] == "APTO" and not r["cartao_data"] and not r["confira"]
+    assert "08/12/2026" in r["cartao_receita"]
+    estado[dig]["doc_leitura"]["leitura"]["cartao"]["data_abertura"] = None
+    r = doc_status.resultados(estado, dados, receita={dig: _rf()})[dig]
+    assert r["resultado"] == "APTO_COM_AJUSTES" and not r["cartao_data"]
+    assert len(r["confira"]) == 1 and "Data de abertura" in r["confira"][0]
