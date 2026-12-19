@@ -136,8 +136,8 @@ def _filtros(w):
     datas = [d for d in w["_envio"] if d is not None] if "_envio" in w.columns else []
     envio_lim = (min(datas), max(datas)) if datas else None
 
-    c = st.columns([1, 1, 1, 1, 0.9], vertical_alignment="bottom")
-    situacao = _multi(c[0], "Situação", [s for s in ["Classificada", "Fila de espera", "Eliminada"]
+    c = st.columns(2) + st.columns(2) + [st.container()]
+    situacao = _multi(c[0], "Situação", [s for s in ["Classificada", "Fila de espera", "Pendente (documentos)", "Aguardando leitura", "Eliminada"]
                                          if s in set(w["Situação"])], "situacao")
     regiao = _multi(c[1], "Região", [r for r in rd.ORDEM_REGIAO if r in set(w["Região"])], "regiao")
     sub = w[w["Região"].isin(regiao)] if regiao else w
@@ -146,7 +146,7 @@ def _filtros(w):
     cidade = _multi(c[3], "Cidade", sorted(x for x in set(sub["Local"]) if x), "cidade",
                     ajuda="Cidades corrigidas pela lista do IBGE: “BH” e “Belo Horisonte” "
                           "contam como Belo Horizonte/MG.")
-    with c[4].popover("Mais filtros", icon=":material/tune:", width="stretch"):
+    with c[4]:
         nota = st.slider("Nota", 0, 70, (0, 70), key=_K + "nota")
         anos = st.slider("Tempo de existência (anos)", 0, anos_max, (0, anos_max), key=_K + "anos")
         envio = None
@@ -181,7 +181,7 @@ def _exportar(w, texto, total):
 # ------------------------------------------------------------------ tela
 
 def mostrar():
-    _ui.cabecalho(7, "A visão geral das inscrições em gráficos. Filtre e baixe em PDF.")
+    _ui.cabecalho(7)
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok") or not len(dados):
         st.info("Ainda não há inscrições. Elas chegam sozinhas do Wix na etapa Inscrições.")
@@ -190,10 +190,12 @@ def mostrar():
     _CONTADOR[0] = 0
     vagas = int(st.session_state.get("vagas", 10))
     w_total = rd.montar_base(dados, _calculo.processar(dados, st.session_state["mapa"], vagas))
-    filtros, texto = _filtros(w_total)
+    area = _ui.secao("Relatórios", ["Visão geral", "Território", "Evolução", "Perfil", "Qualidade"])
+    with st.expander("Filtrar relatório", icon=":material/filter_list:"):
+        filtros, texto = _filtros(w_total)
     work = rd.aplicar_filtros(w_total, filtros)
 
-    c = st.columns([4, 1], vertical_alignment="center")
+    c = st.columns([3, 1], vertical_alignment="center")
     c[0].caption(f"{len(work)} de {len(w_total)} inscrições"
                  + ("" if texto.startswith("nenhum") else f" · {texto}"))
     if not len(work):
@@ -202,27 +204,33 @@ def mostrar():
     with c[1]:
         _exportar(work, texto, len(w_total))
 
-    _kpis(work)
-    _situacao_e_notas(work)
-    _regioes(work)
-    _mapa(work)
-    _tempo_e_cidades(work)
-    _perfil_oscs(work)
-    st.divider()
-    _cidades_corrigidas(work)
-    _alertas(work)
-    _feedback_equipe()
+    if area == "Visão geral":
+        _kpis(work)
+        _situacao_e_notas(work)
+    elif area == "Território":
+        if st.radio("Formato", ["Mapa", "Por região e estado"], horizontal=True, label_visibility="collapsed") == "Mapa":
+            _mapa(work)
+        else:
+            _regioes(work)
+    elif area == "Evolução":
+        _tempo_e_cidades(work)
+    elif area == "Perfil":
+        _perfil_oscs(work)
+    else:
+        _cidades_corrigidas(work)
+        _alertas(work)
+        _feedback_equipe()
 
 
 def _kpis(work):
     em_class = work[work["Situação"].isin(rd.EM_CLASSIFICACAO)]
-    c = st.columns(5)
+    c = st.columns(3) + st.columns(2)
     c[0].metric("Inscrições", len(work))
     c[1].metric("Estados", work["UF"].replace("", pd.NA).nunique())
     c[2].metric("Cidades", work["Local"].replace("", pd.NA).nunique())
     c[3].metric("Classificadas", int((work["Situação"] == "Classificada").sum()))
     media = em_class["Nota"].mean()
-    c[4].metric("Nota média (em classificação)", f"{media:.0f}" if pd.notna(media) else "—")
+    c[4].metric("Nota média", f"{media:.0f}" if pd.notna(media) else "—")
 
 
 # Faixas de nota (de 0 a 70): mais claro = nota menor, mais escuro = nota maior

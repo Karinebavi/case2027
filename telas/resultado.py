@@ -203,6 +203,7 @@ def _sugestoes(dados, f):
     from regras import lie
     tab, base = _tabela_sugestoes(dados, f)
     if tab is None:
+        st.info("Não há sugestões para revisar.")
         return
     a_decidir = int((tab["Decisão"] == _DECIDIR).sum())
     st.subheader(f"Sugestões de mudanças · {len(tab)}" + (f" · {a_decidir} a decidir" if a_decidir else ""),
@@ -336,7 +337,9 @@ def _passo_sugestoes(dados, f, ordem):
                    "mudanças, clique duas vezes na coluna Decisão e escolha Aceitar sugestão ou Manter resposta.")
         for _, r in a_decidir.iterrows():
             st.markdown(f"- {r['Organização']}: nota da 22 {r['Nota da 22']}")
-        st.markdown("[Ir para a tabela de sugestões](#sugestoes)")
+        def abrir_sugestoes():
+            st.session_state["area_Ranking"] = "Sugestões"
+        st.button("Revisar sugestões", on_click=abrir_sugestoes)
 
 
 def _cartao_outra_data(docs, nomes):
@@ -359,9 +362,7 @@ def _cartao_outra_data(docs, nomes):
 
 
 def mostrar():
-    _ui.cabecalho(2, "Todas as organizações numa lista só: nota, situação, problemas e todas as respostas. "
-                     "Clique numa linha para a ficha; em duas ou mais, para comparar.")
-
+    _ui.cabecalho(2)
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok"):
         st.info("Ainda não há inscrições. Elas chegam sozinhas do Wix na etapa Inscrições.")
@@ -390,61 +391,61 @@ def mostrar():
 
     total = len(f)
     pendente = f["Situação"].isin(PENDENTES)
-    c = st.columns(5)
-    c[0].metric("Inscrições", total)
-    c[1].metric("Aptas (com posição)", int(f["Posição"].notna().sum()),
-                help="Não eliminadas e APTAS na análise dos documentos: só elas ganham posição no Ranking.")
-    c[2].metric("Pendentes (documentos)", int(pendente.sum()),
-                help="Não eliminadas, mas com documentos a resolver (com ajustes, não apta) ou ainda não lidos. "
-                     "Ficam sem posição até ficarem aptas (por exemplo, com uma nova inscrição até 15/01/2027).")
-    c[3].metric("Eliminadas", int(eliminada.sum()),
-                help="Responderam \"Não\" numa das perguntas 14 a 19, abriram o CNPJ depois de 01/03/2026 "
-                     "(Regulamento 8.1) ou o estatuto não tem esporte nas finalidades. Ficam visíveis, "
-                     "sem posição e sem aviso.")
-    c[4].metric("Com problema", int(((f["Problemas"] != "") & ~eliminada).sum()),
-                help="Não eliminadas, mas com algo a conferir: CNPJ inválido ou repetido, campo em branco, "
-                     "pergunta não respondida, respostas que não combinam.")
-    with st.container(border=True):
-        st.markdown("**A resolver**")
+    secao = _ui.secao("Ranking", ["Classificação", "A resolver", "Sugestões"])
+    if secao == "A resolver":
         _a_resolver(dados, f, com_docs)
-
-    # ----------------------- controles -----------------------
-    with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
-        busca = st.text_input("Buscar entidade", placeholder="digite parte do nome", width=260,
-                              icon=":material/search:")
-        ver = st.segmented_control("Ver", ["Todas", "Aptas", "Pendentes", "Áreas Vale", "Com problema",
-                                           "Eliminadas"],
-                                   default="Todas",
-                                   key="ranking_ver") or "Todas"
-        todas_resp = st.toggle("Respostas e pontos", value=True, key="ranking_respostas",
-                               help="Todas as respostas, na numeração do formulário, com os pontos ao lado "
-                                    "de cada pergunta que vale nota.")
-        with st.popover("Filtros", icon=":material/filter_list:"):
-            situacoes = st.multiselect("Situação", SITUACOES, placeholder="Todas")
-            regioes = st.multiselect("Região", sorted(r for r in f["Região"].unique() if r), placeholder="Todas")
-            cidades = st.multiselect("Cidade", sorted(c for c in f["Cidade"].unique() if c), placeholder="Todas")
-        with st.popover(f"Vagas: {vagas}", icon=":material/tune:"):
-            novo = st.number_input("Quantas vagas", min_value=1, step=1, value=vagas, key="vagas_campo",
-                                   help="Quantas organizações ficam como Classificada (as demais aptas ficam "
-                                        "na fila). Fica salvo para toda a equipe.")
-            if st.button("Salvar vagas", icon=":material/save:", disabled=int(novo) == vagas,
-                         key="vagas_salvar"):
-                from regras import vagas as _vagas
-                st.session_state["vagas"] = _vagas.salvar(novo, quem=st.session_state.get("usuario", ""))
-                st.toast(f"Vagas salvas: {int(novo)}.", icon=":material/check:")
-                st.rerun()
-        st.download_button("Planilha", exportacao.montar_planilha(f, vagas), "pontuacao_case2027.xlsx",
-                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                           icon=":material/download:",
-                           help="Todas as organizações, com as vagas em destaque e a coluna "
-                                "'Interesse do patrocinador'.")
+        return
+    if secao == "Sugestões":
+        _sugestoes(dados, f)
+        return
+    _ui.resumo(("Inscrições", total), ("Classificadas", int(f["Situação"].eq("Classificada").sum())),
+               ("Na espera", int(f["Situação"].eq("Fila de espera").sum())),
+               ("Pendentes", int(pendente.sum())), ("Eliminadas", int(eliminada.sum())))
+    ss = st.session_state
+    salvo = ss.get("_ranking_filtros", {})
+    opcoes = ["Todas", "Classificadas", "Fila de espera", "Pendentes", "Eliminadas", "Aptas", "Áreas Vale", "Com problema"]
+    a, b, c, d = st.columns([2.5, 1.7, 1, 1], gap="small", vertical_alignment="bottom")
+    busca = a.text_input("Buscar organização", value=salvo.get("busca", ""), placeholder="Nome ou CNPJ",
+                         icon=":material/search:", key="rk_busca", label_visibility="collapsed")
+    ver = b.selectbox("Exibir", opcoes, index=opcoes.index(salvo.get("ver", "Todas")),
+                      key="ranking_ver", label_visibility="collapsed")
+    with c.popover("Filtros", width="stretch"):
+        def escolher(rotulo, itens):
+            return st.multiselect(rotulo, itens, default=[v for v in salvo.get(rotulo, []) if v in itens],
+                                  placeholder="Todas", key="rk_" + rotulo)
+        situacoes = escolher("Situação", list(SITUACOES))
+        regioes = escolher("Região", sorted(r for r in f["Região"].unique() if r))
+        cidades = escolher("Cidade", sorted(x for x in f["Cidade"].unique() if x))
+        todas_resp = st.toggle("Respostas e pontos", value=salvo.get("respostas", False), key="ranking_respostas")
+        def limpar():
+            ss.pop("_ranking_filtros", None)
+            for k in ("rk_busca", "ranking_ver", "rk_Situação", "rk_Região", "rk_Cidade", "ranking_respostas"):
+                ss.pop(k, None)
+        st.button("Limpar filtros", on_click=limpar, key="limpar_ranking")
+    ss["_ranking_filtros"] = {"busca": busca, "ver": ver, "Situação": situacoes, "Região": regioes,
+                              "Cidade": cidades, "respostas": todas_resp}
+    with d.popover("Mais", width="stretch"):
+        st.download_button("Baixar todas em Excel", lambda: exportacao.montar_planilha(f, vagas),
+                           "pontuacao_case2027.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                           icon=":material/download:", on_click="ignore")
+        st.divider()
+        novo = st.number_input("Vagas da seleção", min_value=1, step=1, value=vagas, key="vagas_campo",
+                               help="Define o limite entre classificação e fila de espera para toda a equipe.")
+        if st.button("Salvar vagas", disabled=int(novo) == vagas, key="vagas_salvar"):
+            from regras import vagas as _vagas
+            ss["vagas"] = _vagas.salvar(novo, quem=ss.get("usuario", ""))
+            st.rerun()
 
     # Ordem: aptas (pela posição), depois as pendentes nos documentos e, no fim, as eliminadas (pela nota)
     f["_ord"] = [(2 if el else (1 if pe else 0), p if p not in (None, "") and str(p) != "nan" else 10 ** 6, -n)
                  for el, pe, p, n in zip(eliminada, pendente, f["Posição"], f["Nota"])]
     vista = f.sort_values("_ord")
     if busca:
-        vista = vista[vista["Entidade"].str.contains(busca, case=False, na=False, regex=False)]
+        por_nome = vista["Entidade"].str.contains(busca.strip(), case=False, na=False, regex=False)
+        digitos = so_digitos(busca)
+        vista = vista[por_nome | (vista["dig"].str.contains(digitos, regex=False) if digitos else False)]
+    if ver in ("Classificadas", "Fila de espera"):
+        vista = vista[vista["Situação"].eq("Classificada" if ver == "Classificadas" else ver)]
     if situacoes:
         vista = vista[vista["Situação"].isin(situacoes)]
     if regioes:
@@ -462,11 +463,15 @@ def mostrar():
     elif ver == "Eliminadas":
         vista = vista[vista["Status"] == "Eliminada"]
 
-    n_vale = int(f["Área Vale"].fillna(False).astype(bool).sum()) if "Área Vale" in f.columns else 0
-    st.caption(f"{len(vista)} de {total} inscrições · {n_vale} em áreas da Vale (em laranja) · só a apta nos "
-               "documentos tem posição · clique numa linha para a ficha; em duas ou mais, para comparar · role "
-               "dentro da tabela (o título das colunas fica fixo) ou abra em tela cheia no canto dela.")
-
+    ativos = situacoes + regioes + cidades
+    if ativos:
+        st.caption("Filtros aplicados · " + " · ".join(ativos))
+    if not len(vista):
+        st.info("Nenhuma organização encontrada. Ajuste a busca ou limpe os filtros.")
+        st.button("Mostrar todas", on_click=limpar)
+        return
+    st.caption(f"{len(vista)} de {total} · Selecione uma linha para a ficha ou várias para comparar.")
+    acao = st.container()
     disp = vista.copy()
     if com_docs:
         # Eliminada (pelas perguntas, CNPJ novo ou edição anterior): os documentos não contam e não se pede
@@ -503,7 +508,7 @@ def mostrar():
     rep = reenvios.carregar()
     disp["Envios"] = disp["dig"].map(lambda d: f"{len(rep[d])} envios (vale {reenvios.data_br(rep[d][-1])})"
                                      if d in rep else "")
-    colunas = ["Posição", "Entidade", "Vale", "Envios", "Nota", "Situação", "Documentos", "Pendência", "Problemas",
+    colunas = ["Posição", "Entidade", "Nota", "Situação", "Documentos", "Pendência", "Problemas", "Vale", "Envios",
                "Cidade", "UF", "Anos"] + resp_cols
     disp = disp[colunas].rename(columns={"Anos": "Tempo (anos)"})
     # Eliminada não tem posição: mostra "—". Texto com espaços à esquerda para a ordem
@@ -535,15 +540,15 @@ def mostrar():
     if nao_reconhecida:
         estilo = estilo.apply(_cor_nao_reconhecida, subset=list(nao_reconhecida))
     col_cfg = {
-        "Posição": st.column_config.TextColumn("Posição", width="small", pinned=True,
+        "Posição": st.column_config.TextColumn("Pos.", width=55, pinned=True,
                                                help="Só as aptas nos documentos têm posição; pendentes e "
                                                     "eliminadas aparecem com —."),
-        "Entidade": st.column_config.TextColumn("Entidade", width="large", pinned=True),
+        "Entidade": st.column_config.TextColumn("Organização", width=240),
         "Nota": st.column_config.ProgressColumn("Nota", min_value=0, max_value=70, format="%d", width="small"),
         "Envios": st.column_config.TextColumn("Envios", width="medium",
                                               help="Inscreveu-se mais de uma vez com o mesmo CNPJ. Vale a última "
                                                    "inscrição (a data entre parênteses): é ela que está no Ranking."),
-        "Vale": st.column_config.TextColumn("Vale", width="small", pinned=True,
+        "Vale": st.column_config.TextColumn("Vale", width="small",
                                             help="Organização numa cidade de atuação da Vale (só destaque; "
                                                  "não muda nota nem posição)."),
         "Documentos": st.column_config.TextColumn("Documentos", width="small",
@@ -562,9 +567,19 @@ def mostrar():
         else:
             col_cfg[rot] = st.column_config.TextColumn(rot, width="medium")
     # cabe na tela de um notebook: a rolagem fica dentro da tabela e o título das colunas não some
-    altura = min(36 * (len(disp) + 1) + 4, 500)
-    sel = st.dataframe(estilo, width="stretch", hide_index=True, height=altura, column_config=col_cfg,
-                       on_select="rerun", selection_mode="multi-row", key="ranking_tabela")
+    altura = min(36 * (len(disp) + 1) + 4, 425)
+    ordem_colunas = ["Posição", "Entidade", "Nota", "Situação"]
+    if ver in ("Pendentes", "Com problema", "Eliminadas"):
+        ordem_colunas += ["Problemas" if ver != "Pendentes" else "Pendência"]
+    if todas_resp:
+        ordem_colunas += resp_cols
+    ordem_colunas += [c for c in disp.columns if c not in ordem_colunas]
+    col_cfg["Situação"] = st.column_config.TextColumn("Situação", width=178)
+    col_cfg["Documentos"] = st.column_config.TextColumn("Documentos", width=143)
+    from hashlib import sha256
+    assinatura = sha256(str((list(vista["dig"]), list(vista.index), todas_resp)).encode()).hexdigest()[:12]
+    sel = st.dataframe(estilo, column_order=ordem_colunas, width="stretch", hide_index=True, height=altura, column_config=col_cfg,
+                       on_select="rerun", selection_mode="multi-row", key="ranking_tabela_" + assinatura)
     if todas_resp:
         st.caption("Perguntas na numeração do formulário · “21 · pontos” é a nota da resposta 21 (0 a 10) · "
                    "em vermelho: resposta que a régua não reconhece (confira no Wix).")
@@ -572,20 +587,35 @@ def mostrar():
     # ----------------------- ficha (1 linha) ou comparação (2+) -----------------------
     linhas = sel.selection.rows if sel else []
     if len(linhas) == 1:
-        entidade = disp.iloc[linhas[0]]["Entidade"]
-        with st.container(border=True):
-            st.subheader(entidade)
-            selecionada = vista.iloc[linhas[0]]
-            if 3 in _ui.PAGINAS and selecionada["Status"] != "Eliminada":
-                if st.button("Abrir prontuário", icon=":material/folder_open:"):
-                    st.session_state["_abrir_cnpj"] = selecionada["dig"]
-                    st.switch_page(_ui.PAGINAS[3])
-            _ui.ficha(f, entidade, dados, mapa, selecionada=selecionada)
+        escolhida = vista.iloc[linhas[0]]
+        with acao:
+            with st.container(horizontal=True, vertical_alignment="center"):
+                if 3 in _ui.PAGINAS and escolhida["Status"] != "Eliminada" and escolhida["dig"]:
+                    if st.button("Prontuário", icon=":material/folder_open:", type="primary"):
+                        ss["_abrir_cnpj"] = escolhida["dig"]
+                        ss["_origem_ranking"] = True
+                        st.switch_page(_ui.PAGINAS[3])
+                if st.button("Ver pontuação", icon=":material/analytics:"):
+                    _abrir_ficha(f, escolhida, dados, mapa)
+                st.caption(str(escolhida["Entidade"]))
+            motivo = disp.iloc[linhas[0]]["Pendência"] or escolhida["Problemas"]
+            if motivo:
+                st.info(str(motivo))
     elif len(linhas) >= 2:
-        _comparar(vista.iloc[linhas], dados, mapa)
+        with acao:
+            if st.button(f"Comparar {len(linhas)} organizações", type="primary"):
+                _abrir_comparacao(vista.iloc[linhas], dados, mapa)
 
-    # ----------------------- segunda tabela: sugestões de mudanças -----------------------
-    _sugestoes(dados, f)
+
+@st.dialog("Pontuação da organização", width="large")
+def _abrir_ficha(f, escolhida, dados, mapa):
+    st.subheader(str(escolhida["Entidade"]))
+    _ui.ficha(f, escolhida["Entidade"], dados, mapa, selecionada=escolhida)
+
+
+@st.dialog("Comparação", width="large")
+def _abrir_comparacao(vista, dados, mapa):
+    _comparar(vista, dados, mapa)
 
 
 def _comparar(sel, dados, mapa):

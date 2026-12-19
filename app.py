@@ -63,13 +63,13 @@ if "vagas" not in st.session_state:  # quantidade de vagas salva no banco (vale 
     from regras import vagas as _vagas
     st.session_state["vagas"] = _vagas.carregar()
 
-pagina = st.navigation({"Meu trabalho": [PAGINAS[0]], "Seleção": [PAGINAS[i] for i in range(1, 7)],
-                        "Acompanhar": [PAGINAS[7]]}, position="sidebar")
+pagina = st.navigation({"Seleção": [PAGINAS[i] for i in (0, 1, 2, 3)],
+                        "Decisões": [PAGINAS[i] for i in (4, 5, 6)],
+                        "Análise": [PAGINAS[7]]}, position="sidebar")
 
 with st.sidebar:
     st.caption(_ui.contexto())
-    st.caption(f":material/cloud_done: Salvo na nuvem · {nuvem.quem()}" if nuvem.ativo()
-               else ":material/computer: Salvo neste computador")
+    st.caption(":material/cloud_done: Dados na nuvem" if nuvem.ativo() else ":material/computer: Dados locais")
     with st.expander("Enviar feedback", icon=":material/feedback:"):
         if st.session_state.pop("_fb_ok", False):
             st.success("Enviado. Obrigado!")

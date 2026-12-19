@@ -21,9 +21,7 @@ ASSUNTO = "CASE 2027 — Instituto Imaginação"
 
 
 def mostrar():
-    _ui.cabecalho(6, "Veja as selecionadas em cartões com os contatos (e-mail/WhatsApp) e envie "
-                     "o retorno para as que não passaram.")
-
+    _ui.cabecalho(6)
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok"):
         st.info("Ainda não há inscrições. Elas chegam sozinhas do Wix na etapa Inscrições.")
@@ -39,29 +37,30 @@ def mostrar():
     selecionadas = sel[sel["Fase"] == "Selecionada"]
     reservas = sel[sel["Fase"] == "Aprovada (reserva)"]
 
-    c = st.columns(3)
-    c[0].metric("Selecionadas (vagas)", len(selecionadas))
-    c[1].metric("Reservas aprovadas", len(reservas))
-    c[2].metric("Meta (vagas)", vagas)
+    area = _ui.secao("Selecionadas", ["Dentro das vagas", "Reservas", "Comunicação"])
+    _ui.resumo(("Selecionadas", len(selecionadas)), ("Reservas", len(reservas)), ("Vagas", vagas))
     _acompanhamento(sel, dados)
-
+    if area == "Comunicação":
+        _comunicacao(f, contatos)
+        return
     if len(sel) == 0:
-        st.info("Ainda não há organizações aprovadas nas duas fases. Conclua a Documental e a Entrevista.")
-    else:
+        st.info("A lista será preenchida após a aprovação nas entrevistas.")
+        return
+    grupo = selecionadas if area == "Dentro das vagas" else reservas
+    if not len(grupo):
+        st.info("Não há organizações neste grupo.")
+        return
+    with st.container(horizontal=True, vertical_alignment="center"):
+        dig = st.selectbox("Organização", list(grupo["dig"]), format_func=dict(zip(grupo["dig"],
+                           grupo["Entidade"] + " · " + grupo["CNPJ"])).get, label_visibility="collapsed")
         st.download_button(
             "Baixar fichas das selecionadas (Excel)",
             _exportar(sel),
             "fichas_selecionadas_case2027.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-        st.subheader("Selecionadas")
-        _grade(f, selecionadas, contatos)
-        if len(reservas):
-            st.divider()
-            st.subheader("Reservas aprovadas")
-            _grade(f, reservas, contatos)
-
-    _comunicacao(f, contatos)
+    if dig:
+        _cartao(f, dig, contatos)
 
 
 def _acompanhamento(sel, dados):
@@ -114,15 +113,6 @@ def _email_de(ct):
         if e and "@" in e:
             return e
     return ""
-
-
-def _grade(f, df, contatos):
-    linhas = list(df.itertuples())
-    for i in range(0, len(linhas), 2):
-        cols = st.columns(2)
-        for col, r in zip(cols, linhas[i:i + 2]):
-            with col:
-                _cartao(f, r.dig, contatos)
 
 
 def _cartao(f, dig, contatos):
@@ -208,7 +198,6 @@ def _cartao(f, dig, contatos):
 
 
 def _comunicacao(f, contatos):
-    st.divider()
     st.subheader("Comunicação com as entidades")
     st.caption(
         "Envie um retorno às entidades. Os botões abrem o seu e-mail já preenchido — "

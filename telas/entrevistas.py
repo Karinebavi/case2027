@@ -27,9 +27,7 @@ OPCOES_CHECK = ["(não avaliado)", "OK", "ALERTA"]
 
 
 def mostrar():
-    _ui.cabecalho(5, "Aloque o mentor, siga o roteiro da entrevista, marque se a organização "
-                     "compareceu e aprove ou exclua.")
-
+    _ui.cabecalho(5)
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok"):
         st.info("Ainda não há inscrições. Elas chegam sozinhas do Wix na etapa Inscrições.")
@@ -48,35 +46,46 @@ def mostrar():
     pendentes = int((aptas["entrevista_status"] == "pendente").sum())
     aprovadas = int((aptas["entrevista_status"] == "aprovada").sum())
     cont = funil.contagem(f)
-    c = st.columns(4)
-    c[0].metric("Para entrevista", len(aptas))
-    c[1].metric("Pendentes", pendentes)
-    c[2].metric("Aprovadas", aprovadas)
-    c[3].metric("Descartadas (total)", cont["descartadas"])
+    modo = _ui.secao("Entrevistas", ["Agenda", "Realizar entrevista"])
+    _ui.resumo(("Para entrevista", len(aptas)), ("Pendentes", pendentes),
+               ("Aprovadas", aprovadas), ("Descartadas", cont["descartadas"]))
 
     if len(aptas) == 0:
         st.info("Nenhuma organização aprovada nos documentos ainda. Elas aparecem aqui quando forem aprovadas na etapa Documentos.")
         return
 
-    st.caption("Aprovar mantém no processo; não comparecer ou parecer negativo exclui e repesca a próxima.")
+    rotulos = {r.dig: f"{r.Entidade} · {r.CNPJ}" for r in aptas.itertuples()}
+    if modo == "Realizar entrevista":
+        opcoes = {label: dig for dig, label in rotulos.items()}
+        escolha = st.selectbox("Organização", list(opcoes), placeholder="Buscar organização ou CNPJ",
+                               index=None, key="entrevistada")
+        if escolha in opcoes:
+            _entrevistar(f, opcoes[escolha])
+        return
 
-    rotulos = {}
-    for r in aptas.itertuples():
-        marca = " · interesse" if r.interesse else ""
-        rotulos[f"{r.Entidade}  ·  nota {int(r.Nota)}  ·  [{r.entrevista_status}]{marca}"] = r.dig
-    escolha = st.selectbox("Escolha a organização", list(rotulos.keys()))
-    _entrevistar(f, rotulos[escolha])
-
-    st.divider()
-    st.subheader("Situação das entrevistas")
+    grupo = st.radio("Entrevistas", ["Todas", "Pendentes", "Aprovadas"], horizontal=True,
+                     label_visibility="collapsed")
+    if grupo != "Todas":
+        aptas = aptas[aptas["entrevista_status"].eq("pendente" if grupo == "Pendentes" else "aprovada")]
+    if aptas.empty:
+        st.info("Nenhuma entrevista nesse grupo.")
+        return
     vis = aptas.copy()
     vis["Mentor"] = vis["entrevista_mentor"].replace("", "—")
     vis["Compareceu"] = vis["entrevista_compareceu"].map({True: "Sim", False: "Não"}).fillna("—")
     vis["Entrevista"] = vis["entrevista_status"].map(
         {"pendente": "Pendente", "aprovada": "Aprovada"}).fillna("—")
+    def abrir_entrevista():
+        linhas = st.session_state["agenda_entrevistas"]["selection"]["rows"]
+        if linhas and linhas[0] < len(vis):
+            st.session_state["area_Entrevistas"] = "Realizar entrevista"
+            st.session_state["entrevistada"] = rotulos[vis.iloc[linhas[0]]["dig"]]
+
+    st.caption("Clique em uma organização para abrir o roteiro da entrevista.")
     st.dataframe(
         vis[["Posição", "Entidade", "Cidade", "UF", "Nota", "Mentor", "Compareceu", "Entrevista"]],
-        width="stretch", hide_index=True,
+        width="stretch", hide_index=True, height=390, on_select=abrir_entrevista,
+        key="agenda_entrevistas", selection_mode="single-row",
         column_config={"Nota": st.column_config.NumberColumn("Nota")},
     )
 
@@ -98,10 +107,10 @@ def _entrevistar(f, dig):
                           index={None: 0, True: 1, False: 2}[reg.get("entrevista_compareceu")],
                           key=f"comp_{dig}", horizontal=True)
 
-        st.markdown("**Roteiro / parecer técnico (15 min)**")
+        st.caption("Roteiro de 15 minutos · Salve o parecer antes de mudar de organização.")
         novos = {}
         for titulo_b, obj, tipo in ROTEIRO:
-            st.markdown(f"*{titulo_b}* — {obj}")
+            st.markdown(f"**{titulo_b}** · {obj}")
             if tipo == "check":
                 atual = parecer.get(titulo_b, "(não avaliado)")
                 idx = OPCOES_CHECK.index(atual) if atual in OPCOES_CHECK else 0
@@ -124,7 +133,7 @@ def _entrevistar(f, dig):
         if b1.button("Salvar parecer", key=f"salvar_{dig}"):
             _persistir()
             _calculo.salvar_estado()
-            st.success("Parecer salvo.")
+            st.toast("Parecer salvo.")
             st.rerun()
         if b2.button("Aprovar na entrevista", type="primary", key=f"aprovarent_{dig}"):
             _persistir()
@@ -139,7 +148,7 @@ def _entrevistar(f, dig):
                 reg["entrevista_status"] = "excluida"
                 reg["entrevista_motivo"] = motivo.strip() or ("não compareceu" if comp == "Não" else "parecer negativo")
                 _calculo.salvar_estado()
-                st.success("Excluída. A próxima do ranking foi repescada.")
+                st.toast("Excluída. A próxima do ranking foi repescada.")
                 st.rerun()
 
         if reg.get("entrevista_status") == "aprovada":

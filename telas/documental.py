@@ -293,8 +293,8 @@ def mostrar():
         ss["_filtro_doc"] = filtro or "Todas"
         ss["_busca_doc"] = ""
         ss["_quadro_v"] = ss.get("_quadro_v", 0) + 1
-    if not ss.get("_doc_sel"):
-        inicio.sinal()
+    if filtro:
+        ss.pop("_origem_ranking", None)
 
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok"):
@@ -326,9 +326,12 @@ def mostrar():
     opcoes = ["Todas", "Na fila", "Conferir", "Sem posição", "Reenvios"]
     selecionada = ss.get("_doc_sel")
     if not selecionada:
+        if filtro:
+            ss["doc_area"] = "Organizações"
         secao = st.segmented_control("Área", ["Organizações", "Leitura manual", "Relatórios", "Descartadas"],
-                                     default="Organizações", label_visibility="collapsed")
+                                     default="Organizações", key="doc_area", label_visibility="collapsed")
         if secao == "Leitura manual":
+            inicio.sinal()
             _lote(linhas, estado)
             return
         if secao == "Relatórios":
@@ -339,11 +342,19 @@ def mostrar():
             _banco_descartadas(f)
             return
         _metricas(linhas, f, wix_ok)
-        c, b = st.columns([3, 2], vertical_alignment="bottom")
-        ss["_filtro_doc"] = c.segmented_control("Mostrar", opcoes,
-            default=ss.get("_filtro_doc", "Todas"), key="doc_filtro") or "Todas"
+        c, b, a = st.columns([2, 3, 1], gap="small", vertical_alignment="bottom")
+        if filtro:
+            ss["doc_filtro"] = filtro
+            ss["doc_busca"] = ""
+        ss["_filtro_doc"] = c.selectbox("Mostrar", opcoes, index=opcoes.index(ss.get("_filtro_doc", "Todas")),
+                                        key="doc_filtro", label_visibility="collapsed")
         ss["_busca_doc"] = b.text_input("Organização ou CNPJ", value=ss.get("_busca_doc", ""),
-                                         key="doc_busca").strip()
+                                         key="doc_busca", placeholder="Nome ou CNPJ", icon=":material/search:",
+                                         label_visibility="collapsed").strip()
+        if a.button("Atualizar", help="Consultar os anexos do Wix e reler as análises salvas.", width="stretch"):
+            _envios_wix.clear()
+            ss.pop("processo", None)
+            st.rerun()
     busca = ss.get("_busca_doc", "").casefold()
     filtro = ss.get("_filtro_doc", "Todas")
     visiveis = [l for l in linhas if
@@ -369,9 +380,13 @@ def mostrar():
         st.rerun()
     i = fila.index(selecionada)
     voltar, ant, pos, prox = st.columns([2, 1, 1, 1], vertical_alignment="center")
-    if voltar.button("Voltar à lista", icon=":material/arrow_back:"):
+    origem = ss.get("_origem_ranking") and 2 in _ui.PAGINAS
+    if voltar.button("Voltar ao Ranking" if origem else "Voltar à lista", icon=":material/arrow_back:"):
         ss.pop("_doc_sel", None)
         ss["_quadro_v"] = ss.get("_quadro_v", 0) + 1
+        if origem:
+            ss.pop("_origem_ranking", None)
+            st.switch_page(_ui.PAGINAS[2])
         st.rerun()
     pos.caption(f"{i + 1} de {len(fila)}")
     if ant.button("Anterior", disabled=i == 0):
@@ -427,27 +442,13 @@ def _avisar_documentos(linhas, dados):
 
 def _metricas(linhas, f, wix_ok):
     com_docs = sum(1 for l in linhas if l["envio"] or (l["auto"] and l["auto"].get("origem") == "manual"))
-    c = st.columns(4)
-    c[0].metric("Inscritas na análise", len(linhas),
-                help="Todas as não eliminadas: a análise dos documentos vale para todas.")
-    c[1].metric("Com documentos", com_docs,
-                help="Documentos encontrados no Wix (pelo CNPJ, e-mail ou nome completo) ou enviados à mão.")
-    c[2].metric("Na fila de leitura", sum(1 for l in linhas if l["precisa"]) if wix_ok else "—",
-                help="A leitura manual e a rotina diária podem usar métodos diferentes.")
-    c[3].metric("Aprovadas / excluídas",
-                f"{sum(1 for l in linhas if l['status'] == 'aprovada')} / {int((f['doc_status'] == 'excluida').sum())}")
-    cols = st.columns([3, 1], vertical_alignment="center")
-    if wix_ok:
-        cols[0].caption("Documentos do Wix ligados à inscrição pelo CNPJ (ou e-mail do responsável). "
-                        "Aprovando uma, ela ganha posição no Ranking.")
-        if cols[1].button("Atualizar anexos do Wix", icon=":material/refresh:", width="stretch"):
-            _envios_wix.clear()
-            st.rerun()
-    else:
-        cols[0].caption("Wix desligado ou indisponível: suba os documentos à mão no detalhe de cada entidade.")
+    _ui.resumo(("Na análise", len(linhas)), ("Com anexos", com_docs if wix_ok else "—"),
+               ("A ler", sum(1 for l in linhas if l["precisa"]) if wix_ok else "—"),
+               ("Aprovadas pela equipe", sum(l["status"] == "aprovada" for l in linhas)))
+    if not wix_ok:
+        st.warning("Anexos do Wix indisponíveis. Tente atualizar ou abra a ficha para enviar arquivos.")
 
 
-# Custo e tempo aproximados por entidade (medidos no gabarito em 06/11/2026).
 _CUSTO_IA = {"claude-opus-5-5": 0.28, "claude-sonnet-5-5": 0.11}
 _LER_JUNTAS = 4          # quantas a IA lê ao mesmo tempo
 _FIM_INSCRICOES = dt.date(2027, 1, 15)
@@ -645,17 +646,17 @@ def _quadro(linhas):
     def _pinta(col):
         return [f"background-color:{tema.COR_STATUS[c][0]};color:{tema.COR_STATUS[c][1]}" for c in cores[col.name]]
 
-    st.subheader("Quadro das inscritas")
-    st.caption("Selecione uma linha para abrir o prontuário. Verde = conforme · amarelo = conferir · vermelho = não atende · cinza = sem documento ou "
-               "ainda não analisada. Cartão mostra o tempo de funcionamento; Estatuto, o artigo do esporte.")
+    st.caption(f"{len(linhas)} organizações · Selecione uma linha para abrir o prontuário.")
     versao = st.session_state.get("_quadro_v", 0)
     ev = st.dataframe(
-        df.style.apply(_pinta, subset=list(cores.columns)),
+        df[["Nº", "Entidade", "Situação", "Nota", "Documentos", "Cartão", "Estatuto", "Ata"]].style.apply(
+            _pinta, subset=list(cores.columns)),
         hide_index=True, width="stretch", height=min(36 * (len(df) + 1) + 4, 390),
         on_select="rerun", selection_mode="single-row", key=f"quadro_doc_{versao}",
         column_config={"Nº": st.column_config.NumberColumn("Nº", width="small", help="Aptas primeiro (pela posição), depois as pendentes (pela nota)."),
                        "Nota": st.column_config.NumberColumn("Nota", width="small"),
-                       "Entidade": st.column_config.TextColumn("Entidade", width="large")},
+                       "Entidade": st.column_config.TextColumn("Organização", width=235),
+                       "Situação": st.column_config.TextColumn("Situação", width=160)},
     )
     rows = ev.selection.rows if ev else []
     if rows:

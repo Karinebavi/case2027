@@ -30,33 +30,34 @@ def mostrar():
     if "dados" not in st.session_state:
         _carregar_base_para_sessao()
 
-    _ui.cabecalho(1, "As inscrições chegam sozinhas do Wix. Se precisar, suba um CSV ou busque de "
-                     "outro formulário — tudo soma à base sem duplicar (o CNPJ é a chave).")
-
-    atualizacao_automatica()
-    painel_cnpj()
-    st.markdown("**Listas usadas na seleção**")
-    painel_reenvios()
-    painel_ja_participaram()
-    painel_areas_vale()
-
-    with st.expander("Outras formas de trazer inscrições (CSV ou outro formulário)"):
-        arquivo = st.file_uploader("Arquivo CSV das inscrições", type=["csv"], key="upload_csv")
-        if arquivo is not None:
-            _processar_upload(arquivo)
-        st.divider()
-        _sincronizar_wix()
-
-    st.divider()
-    _painel_base(st.session_state["dados"])
-    _historico()
+    _ui.cabecalho(1)
+    area = _ui.secao("Inscrições", ["Organizações", "Conferir CNPJ", "Listas", "Importação", "Histórico"])
+    if area == "Organizações":
+        _painel_base(st.session_state["dados"])
+    elif area == "Conferir CNPJ":
+        painel_cnpj()
+    elif area == "Listas":
+        painel_reenvios()
+        painel_ja_participaram()
+        painel_areas_vale()
+    elif area == "Importação":
+        atualizacao_automatica()
+        origem = st.radio("Outra origem", ["Arquivo CSV", "Outro formulário Wix"], horizontal=True)
+        if origem == "Arquivo CSV":
+            arquivo = st.file_uploader("Arquivo CSV das inscrições", type=["csv"], key="upload_csv")
+            if arquivo is not None:
+                _processar_upload(arquivo)
+        else:
+            _sincronizar_wix()
+    else:
+        _historico()
 
 
 def _historico():
     """Trilha de auditoria: quem fez o quê e quando (só com a nuvem ativa)."""
     if not nuvem.ativo():
         return
-    with st.expander("Histórico de alterações (quem fez o quê)"):
+    with st.container():
         try:
             linhas = nuvem.historico(300)
         except Exception as erro:
@@ -483,26 +484,33 @@ def _sincronizar_wix():
 
 def _painel_base(base):
     n = len(base)
-    st.subheader("Base acumulada")
     if n == 0:
         st.info("Ainda não há inscrições na base. Elas chegam sozinhas do Wix assim que alguém se "
                 "inscrever." if wix.ativo() else "A base está vazia. Suba um CSV para começar.")
         return
 
     novos = st.session_state.get("novos_cnpjs") or set()
-    c = st.columns(3)
-    c[0].metric("Inscrições na base", n)
-    c[1].metric("Novas na última importação", len(novos))
     from regras import localidade  # "MG", "Minas Gerais" e "minas" contam como um estado só
     ufs = base["uf"].map(lambda v: localidade.uf(v)["uf"]).replace("", None).nunique() if "uf" in base.columns else 0
-    c[2].metric("Estados representados", ufs)
-
-    st.caption("Veja as notas e o ranking na etapa Ranking.")
-    with st.expander("Ver base (colunas principais)"):
+    _ui.resumo(("Inscrições", n), ("Estados", ufs), ("Novas nesta sessão", len(novos)))
+    from regras.memoria import so_digitos
+    q = st.text_input("Buscar inscrição", placeholder="Nome, cidade ou CNPJ", icon=":material/search:",
+                      label_visibility="collapsed").strip()
+    vis = base
+    if q:
+        campos = [c for c in ("nome_entidade", "cidade", "cnpj") if c in base]
+        ok = base[campos].fillna("").astype(str).apply(
+            lambda col: col.str.contains(q, regex=False, case=False)).any(axis=1)
+        if "cnpj" in base and so_digitos(q):
+            ok |= base["cnpj"].map(so_digitos).str.contains(so_digitos(q), regex=False)
+        vis = base[ok]
+    if vis.empty:
+        st.info("Nenhuma inscrição corresponde à busca.")
+    else:
         cols = [c for c in ["nome_entidade", "cnpj", "cidade", "uf", "data_envio", "data_fundacao"]
                 if c in base.columns]
         st.dataframe(
-            _para_exibir(base[cols]).rename(columns={
+            _para_exibir(vis[cols]).rename(columns={
                 "nome_entidade": "Entidade", "cnpj": "CNPJ", "cidade": "Cidade",
                 "uf": "UF", "data_envio": "Data de envio", "data_fundacao": "Fundação",
             }),
@@ -511,10 +519,13 @@ def _painel_base(base):
 
     col_a, col_b = st.columns(2)
     col_a.download_button(
-        "Baixar base (CSV)", base.to_csv(index=False).encode("utf-8"),
+        "Baixar base completa (CSV)", base.to_csv(index=False).encode("utf-8"),
         "base_case2027.csv", "text/csv", width="stretch",
     )
-    if col_b.button("Zerar base", width="stretch"):
+    with col_b.popover("Administrar base", width="stretch"):
+        st.caption("Essa operação afeta todas as inscrições do ciclo, inclusive as que não aparecem na busca.")
+        solicitar = st.button("Zerar base", width="stretch")
+    if solicitar:
         st.session_state["_confirmar_zerar"] = True
     if st.session_state.get("_confirmar_zerar"):
         st.warning("Isto apaga TODAS as inscrições da base. Tem certeza?")

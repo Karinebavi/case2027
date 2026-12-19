@@ -64,20 +64,37 @@ _CSS = f"""
     white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
 }}
 
-/* Faixa de andamento da seleção (links para cada etapa, com os números) */
-.st-key-andamento {{ margin: 0.25rem 0 0.75rem; }}
-.st-key-andamento [data-testid="stPageLink"] a {{
-    background: var(--lavanda); border: 1px solid var(--border); border-radius: 999px;
-    padding: 0.15rem 0.75rem;
+/* A tabela e o formulário ocupam a largura disponível em notebooks. */
+[data-testid="stMainBlockContainer"] {{
+    padding: 3.7rem clamp(1rem, 3vw, 3.5rem) 2.5rem;
+    max-width: 1500px;
 }}
-.st-key-andamento [data-testid="stPageLink"] a:hover {{ border-color: {ROXO}; }}
-.st-key-andamento [data-testid="stPageLink"] a[aria-disabled="true"],
-.st-key-andamento [data-testid="stPageLink"] [disabled] {{
-    background: {ROXO}; border-color: {ROXO}; opacity: 1;
+.stApp h1 {{ font-size: 1.85rem; padding: .2rem 0 .35rem; letter-spacing: -.04em; }}
+.stApp h3 {{ font-size: 1.15rem; line-height: 1.35; }}
+[data-testid="stSidebarNav"] a[aria-current="page"] {{
+    background: #ede6fc; box-shadow: inset 3px 0 0 {ROXO}; border-radius: 7px;
 }}
-.st-key-andamento [data-testid="stPageLink"] a[aria-disabled="true"] *,
-.st-key-andamento [data-testid="stPageLink"] [disabled] * {{ color: #FFFFFF !important; }}
-
+[data-testid="stSidebarNav"] a[aria-current="page"] p {{ color: {ROXO_ESCURO}; font-weight: 650; }}
+[data-testid="stMetric"] {{ padding: .55rem .72rem; height: 100%; }}
+[data-testid="stMetricLabel"] p {{ font-size: .8rem; overflow-wrap: normal; }}
+[data-testid="stMetricValue"] {{ font-size: 1.55rem; font-weight: 650; }}
+[data-testid="stDataFrame"] {{ border-radius: 10px; }}
+.case-resumo {{
+    display: grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr));
+    background: #faf9ff; border: 1px solid var(--border); border-radius: 12px;
+    padding: .65rem 0; gap: .5rem 0;
+}}
+.case-resumo div {{ padding: 0 .8rem; border-inline-start:1px solid #e8e3f6; }}
+.case-resumo div:first-child {{ border: none; }}
+.case-resumo span {{ display:block; font-size:.8rem; color:#554d68; }}
+.case-resumo strong {{ font-size:1.42rem; color:var(--heading); font-variant-numeric:tabular-nums; }}
+.case-resumo div:first-child strong {{ color:#6421ad; }}
+@media(max-width: 740px) {{
+    [data-testid="stMainBlockContainer"] {{padding:3.6rem 1rem 2rem;}}
+    .case-resumo {{grid-template-columns:repeat(2,minmax(0,1fr));}}
+    .case-resumo div:nth-child(odd) {{border:0;}}
+    .case-resumo strong {{font-size:1.12rem;}}
+}}
 /* Seleção de texto e barra de progresso na cor da marca */
 ::selection {{ background: {LAVANDA_CHIP}; color: {ROXO_ESCURO}; }}
 [data-testid="stProgress"] [role="progressbar"] > div {{ background-color: {ROXO}; }}

@@ -15,9 +15,7 @@ from regras import processo as proc
 
 
 def mostrar():
-    _ui.cabecalho(4, "Marque o interesse do patrocinador nas organizações aptas — direto na "
-                     "tabela ou subindo a planilha que ele preencheu.")
-
+    _ui.cabecalho(4)
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok"):
         st.info("Ainda não há inscrições. Elas chegam sozinhas do Wix na etapa Inscrições.")
@@ -29,49 +27,8 @@ def mostrar():
     f = _calculo.funil_df(dados, mapa, vagas, pool_size)
     pool = f[f["em_pool"]].sort_values("Posição")
 
-    st.caption(
-        f"As **{len(pool)}** aptas do Ranking (documentos em dia). Marque na coluna **Interesse** "
-        "as que o patrocinador quer destacar (as demais seguem no processo mesmo assim)."
-    )
-
-    # ---------- Marcar interesse direto na tabela ----------
-    st.subheader("Organizações aptas · interesse do patrocinador")
-    disp = pool[["Posição", "Entidade", "Cidade", "UF", "Nota"]].copy()
-    disp.insert(0, "Interesse", pool["interesse"].astype(bool).values)
-    edit = st.data_editor(
-        disp, width="stretch", hide_index=True, height=430,
-        disabled=[c for c in disp.columns if c != "Interesse"],
-        column_config={
-            "Interesse": st.column_config.CheckboxColumn("Interesse", help="Marque o interesse do patrocinador"),
-            "Nota": st.column_config.NumberColumn("Nota"),
-            "Posição": st.column_config.NumberColumn("Posição", width="small"),
-        },
-        key="editor_interesse",
-    )
-    estado = _calculo.estado()
-    mudou = False
-    for dig, novo in zip(pool["dig"].values, edit["Interesse"].values):
-        reg = proc.registro(estado, dig)
-        if bool(reg.get("interesse")) != bool(novo):
-            reg["interesse"] = bool(novo)
-            mudou = True
-    if mudou:
-        _calculo.salvar_estado()
-
-    marcadas = int(edit["Interesse"].sum())
-    st.caption(f"**{marcadas}** marcadas com interesse do patrocinador.")
-
-    colr1, colr2 = st.columns([1, 3])
-    if colr1.button("Limpar interesse (voltar ao original)"):
-        for dig in f["dig"]:
-            proc.registro(estado, dig)["interesse"] = False
-        _calculo.salvar_estado()
-        st.rerun()
-
-    st.divider()
-
-    # ---------- Planilha do patrocinador ----------
-    with st.expander("Preferir pela planilha? Baixe, o patrocinador marca e você sobe aqui"):
+    area = _ui.secao("Patrocinador", ["Organizações", "Planilha"])
+    if area == "Planilha":
         st.download_button(
             "Baixar planilha para o patrocinador (Excel)",
             exportacao.montar_planilha(f, vagas),
@@ -86,6 +43,52 @@ def mostrar():
                 st.error(aviso)
             else:
                 _validar_e_aplicar(f, marcados)
+        return
+    if pool.empty:
+        st.info("As organizações aptas no Ranking aparecerão aqui.")
+        return
+    st.caption("Marque Interesse para destacar uma organização. A seleção é salva automaticamente e não altera a nota.")
+    busca = st.text_input("Buscar organização", placeholder="Organização ou cidade", icon=":material/search:",
+                          label_visibility="collapsed").strip()
+    if busca:
+        pool = pool[pool["Entidade"].str.contains(busca, case=False, regex=False, na=False)
+                    | pool["Cidade"].str.contains(busca, case=False, regex=False, na=False)]
+    if pool.empty:
+        st.info("Nenhum resultado. Ajuste a busca.")
+        return
+    disp = pool[["Posição", "Entidade", "Cidade", "UF", "Nota"]].copy()
+    disp.insert(0, "Interesse", pool["interesse"].astype(bool).values)
+    from hashlib import sha256
+    grupo = sha256(str(list(pool["dig"])).encode()).hexdigest()[:12]
+    edit = st.data_editor(
+        disp, width="stretch", hide_index=True, height=430,
+        disabled=[c for c in disp.columns if c != "Interesse"],
+        column_config={
+            "Interesse": st.column_config.CheckboxColumn("Interesse", help="Marque o interesse do patrocinador"),
+            "Nota": st.column_config.NumberColumn("Nota"),
+            "Posição": st.column_config.NumberColumn("Posição", width="small"),
+        },
+        key="editor_interesse_" + grupo,
+    )
+    estado = _calculo.estado()
+    mudou = False
+    for dig, novo in zip(pool["dig"].values, edit["Interesse"].values):
+        reg = proc.registro(estado, dig)
+        if bool(reg.get("interesse")) != bool(novo):
+            reg["interesse"] = bool(novo)
+            mudou = True
+    if mudou:
+        _calculo.salvar_estado()
+
+    marcadas = int(edit["Interesse"].sum())
+    st.caption(f"{marcadas} de {len(pool)} organizações visíveis marcadas.")
+    with st.popover("Limpar interesses"):
+        st.warning("Isto remove o interesse de todas as organizações, inclusive as que ficaram fora da busca.")
+        if st.button("Confirmar limpeza de todos os interesses"):
+            for dig in f["dig"]:
+                proc.registro(estado, dig)["interesse"] = False
+            _calculo.salvar_estado()
+            st.rerun()
 
 
 def _validar_e_aplicar(f, marcados):

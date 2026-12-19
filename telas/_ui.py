@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Peças de interface reaproveitadas pelas telas (cabeçalho, ficha)."""
+from html import escape
+
 import streamlit as st
 
 import tema
@@ -151,3 +153,21 @@ def _experiencia_esportiva(dados, cnpj):
         for rot, v in valores:
             if v:
                 st.markdown(f"**{rot}:** {_md_seguro(v)}")
+
+
+def resumo(*indicadores):
+    """Contagens curtas, sem empilhar cartões de alturas diferentes."""
+    itens = "".join(f"<div><span>{escape(str(k))}</span><strong>{escape(str(v))}</strong></div>"
+                    for k, v in indicadores)
+    st.html(f'<div class="case-resumo">{itens}</div>')
+
+
+def secao(nome, opcoes):
+    """Uma tarefa por vez. Retém a escolha ao voltar da barra lateral."""
+    ss = st.session_state
+    chave = "_area_" + nome
+    anterior = ss.get(chave, opcoes[0])
+    atual = st.segmented_control(nome, opcoes, default=anterior if anterior in opcoes else opcoes[0],
+                                 key="area_" + nome, label_visibility="collapsed")
+    ss[chave] = atual or opcoes[0]
+    return ss[chave]

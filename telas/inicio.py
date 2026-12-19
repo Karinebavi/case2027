@@ -18,8 +18,13 @@ def sinal():
 
 
 def mostrar():
-    st.title("Visão do dia")
-    st.caption(_ui.contexto())
+    topo, acoes = st.columns([3, 2], vertical_alignment="center")
+    topo.title("Visão do dia")
+    with acoes.container(horizontal=True, horizontal_alignment="right"):
+        atualizar = st.button("Atualizar", icon=":material/refresh:", help="Reler a base e os anexos, sem executar IA.")
+        with st.popover("Rotina", icon=":material/schedule:"):
+            sinal()
+            st.caption("O histórico do agendador é independente das leituras feitas pela equipe.")
     ultima = atualizacao.ultima()
     if ultima and ultima.get("quando"):
         hora = dt.datetime.fromisoformat(ultima["quando"]).astimezone(monitor.BR)
@@ -29,8 +34,7 @@ def mostrar():
             st.warning(f"Falha na importação do Wix em {hora:%d/%m às %Hh%M}. Confira Inscrições.")
     else:
         st.caption("Wix · Ainda não há confirmação de importação disponível.")
-    if st.button("Atualizar dados salvos", icon=":material/refresh:",
-                 help="Relê a base e o processo. Não executa leitura por IA."):
+    if atualizar:
         from telas import importar, documental
         documental._envios_wix.clear()
         importar._carregar_base_para_sessao()
@@ -49,8 +53,7 @@ def mostrar():
     cards = st.columns(3)
     for col, label, n in zip(cards, ["Com posição", "Sem posição", "Eliminadas"],
                              [ativas["Posição"].count(), ativas["Posição"].isna().sum(), len(f)-len(ativas)]):
-        with col.container(border=True):
-            st.metric(label, int(n))
+        col.metric(label, int(n))
     est = _calculo.estado()
     from telas import documental
     wix_ok, _, ligacoes = documental.vinculos(dados, f)
@@ -69,34 +72,30 @@ def mostrar():
             if leitura.get("leitura"):
                 reenvios += 1
     if not wix_ok:
-        st.warning("Fila não confirmada. A consulta de anexos do Wix está indisponível.")
+        st.warning("Não foi possível consultar os anexos no Wix. Atualize para tentar novamente.")
     elif fila:
-        st.warning(f"{fila} na fila de análise · {reenvios} reenvios após leitura completa.")
+        st.warning(f"{fila} aguardando análise, incluindo {reenvios} reenvios.")
     else:
-        st.success("Fila de leitura em dia · Nenhum envio aguardando análise estruturada.")
-    if recentes:
-        dia = max(recentes)
-        st.caption(f"Últimas leituras em {dia:%d/%m/%Y} · {recentes.count(dia)} registros dessa data. "
-                   "O fim da leitura não significa aprovação da equipe.")
-    with st.popover("Monitor da rotina diária", icon=":material/schedule:"):
-        sinal()
-        st.caption("O agendamento é acompanhado separadamente da fila de anexos. "
-                   "Uma leitura feita pela equipe não registra o fechamento da rotina.")
+        st.caption(":material/check_circle: Fila de leitura em dia" +
+                   (f" · {recentes.count(max(recentes))} leituras de {max(recentes):%d/%m/%Y}" if recentes else ""))
     sem_analise = sum(1 for dig in ativas["dig"] if (docs.get(dig) or {}).get("resultado") == "NAO_LIDA")
     apenas_ocr = sum(1 for dig in ativas["dig"] if (docs.get(dig) or {}).get("resultado") == "NAO_LIDA"
                      and est.get(dig, {}).get("doc_auto") and not (est[dig].get("doc_leitura") or {}).get("leitura"))
     if sem_analise:
         st.warning(f"{sem_analise} sem análise documental concluída · {apenas_ocr} só com leitura preliminar. "
                    "Abra a fila para verificar os anexos disponíveis.")
-    st.subheader("Próximas ações")
-    for nome, filtro, ajuda in [
-        ("Conferir com a equipe", "Conferir", f"{len(conferir)} com pendência exclusiva de conferência"),
-        ("Ver fila de leitura", "Na fila", f"{fila} aguardando análise" if wix_ok else "Consulta indisponível"),
-        ("Acompanhar pendências", "Sem posição", "Veja quem ainda não tem posição e o motivo"),
-    ]:
+    st.subheader("O que fazer agora")
+    tarefas = [
+        ("Ver pendências", "Sem posição", int(ativas["Posição"].isna().sum()), "sem posição no Ranking"),
+        ("Conferir documentos", "Conferir", len(conferir), "aguardando apenas a conferência da equipe"),
+        ("Abrir fila", "Na fila", fila if wix_ok else None, "aguardando leitura"),
+    ]
+    for nome, filtro, quantidade, ajuda in tarefas:
+        if quantidade == 0:
+            continue
         c, d = st.columns([2, 3], vertical_alignment="center")
         if c.button(nome, width="stretch"):
             st.session_state["_abrir_filtro"] = filtro
             st.switch_page(_ui.PAGINAS[3])
-        d.caption(ajuda)
-    st.page_link(_ui.PAGINAS[2], label="Abrir ranking e avisos", icon=":material/leaderboard:")
+        d.caption(f"{quantidade} {ajuda}" if quantidade is not None else "Consulta indisponível")
+    st.page_link(_ui.PAGINAS[2], label="Consultar classificação e avisos", icon=":material/leaderboard:")
