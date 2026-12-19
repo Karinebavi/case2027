@@ -18,12 +18,15 @@ CHAVE = "config/leitura_documentos"
 def estado():
     """{liberada: bool, por: str, quando: iso} — bloqueada se nunca foi liberada."""
     if not nuvem.ativo():
-        return {"liberada": False}
+        return {"liberada": False, "erro": "Banco não configurado. Leitura indisponível."}
     try:
         txt = nuvem.ler(CHAVE)
-        return json.loads(txt) if txt else {"liberada": False}
+        estado_atual = json.loads(txt) if txt else {"liberada": False}
+        if not isinstance(estado_atual.get("liberada"), bool):
+            raise ValueError("Estado inválido")
+        return estado_atual
     except Exception:
-        return {"liberada": False}  # na dúvida, bloqueada
+        return {"liberada": False, "erro": "Falha ao consultar a liberação. Tente atualizar antes de prosseguir."}
 
 
 def liberada():

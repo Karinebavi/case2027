@@ -51,8 +51,8 @@ def carregar():
         try:
             with open(ARQUIVO, "r", encoding="utf-8") as f:
                 return json.load(f)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError("Processo local ilegível. Gravação interrompida.") from exc
     return {}
 
 
@@ -60,19 +60,34 @@ def serializar(reg):
     return json.dumps(reg, ensure_ascii=False, sort_keys=True)
 
 
-def salvar(estado, so_estes=None):
+def salvar(estado, so_estes=None, anteriores=None):
     """Grava o estado. Na nuvem, grava só os CNPJs em 'so_estes' (os que
     mudaram); sem essa lista, grava todos."""
     if nuvem.ativo():
         digs = estado.keys() if so_estes is None else so_estes
         try:
-            nuvem.gravar({PREFIXO_NUVEM + d: serializar(estado[d]) for d in digs if d in estado})
+            if anteriores is None:
+                nuvem.gravar({PREFIXO_NUVEM + d: serializar(estado[d]) for d in digs if d in estado})
+            else:
+                for d in digs:
+                    atual, versao = nuvem.ler_versao(PREFIXO_NUVEM + d)
+                    if (serializar(json.loads(atual)) if atual is not None else None) != anteriores.get(d):
+                        raise nuvem.Conflito("Processo alterado em outra sessão.")
+                    nuvem.gravar_versao(PREFIXO_NUVEM + d, serializar(estado[d]), versao)
         except Exception as erro:
             nuvem.parar_com_erro(erro)
         return
     os.makedirs(PASTA, exist_ok=True)
-    with open(ARQUIVO, "w", encoding="utf-8") as f:
-        json.dump(estado, f, ensure_ascii=False, indent=2)
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=PASTA, delete=False) as tmp:
+        nome = tmp.name
+    try:
+        with open(nome, "w", encoding="utf-8") as f:
+            json.dump(estado, f, ensure_ascii=False, indent=2)
+        os.replace(nome, ARQUIVO)
+    finally:
+        if os.path.exists(nome):
+            os.unlink(nome)
 
 
 def registro(estado, dig):

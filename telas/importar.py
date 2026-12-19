@@ -382,7 +382,13 @@ def painel_cnpj():
                     if not cnpj.valido(novo):
                         st.warning("Esse CNPJ não existe (dígito verificador errado). Confira o número.")
                     else:
-                        cnpj.corrigir(k, novo, nuvem.quem())
+                        try:
+                            if not cnpj.corrigir(k, novo, nuvem.quem()):
+                                st.warning("Inscrição não localizada. Atualize a base.")
+                                return
+                        except ValueError as erro:
+                            st.error(str(erro))
+                            return
                         st.session_state["dados"] = base_dados.para_telas(base_dados.carregar())
                         for chave in ("_cnpj_diags", "processo"):
                             st.session_state.pop(chave, None)

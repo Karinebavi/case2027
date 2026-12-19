@@ -140,7 +140,6 @@ def _auto_atual(reg, dig):
 def _situacao(pool, estado, ligacoes, wix_ok):
     """Uma linha por entidade do pool: envio no Wix, resumo salvo e o que falta."""
     linhas = []
-    ia_on = conferencia.ia_ligada()
     for r in pool.to_dict("records"):
         dig = r["dig"]
         reg = estado.get(dig, {})
@@ -148,14 +147,10 @@ def _situacao(pool, estado, ligacoes, wix_ok):
         status = reg.get("doc_status", "pendente")
         envio, como = ligacoes.get(dig, (None, None))
 
-        if not envio or status != "pendente":
-            precisa = False
-        elif not auto:
-            precisa = True
-        else:  # reanalisa se o envio do Wix mudou (envio à mão não é sobrescrito) ou se
-            # foi lida pela leitura antiga e agora a IA está ligada
-            precisa = auto.get("origem") == "wix" and (auto.get("versao") != _versao(envio)
-                                                       or (ia_on and auto.get("leitura") != "ia"))
+        from regras.monitor import precisa_ler
+        precisa = bool(envio) and precisa_ler(reg, _versao(envio), True)
+        novo = bool(envio and auto and auto.get("origem") == "wix"
+                    and auto.get("versao") != _versao(envio))
 
         if envio:
             n = len(wix.grupos_enviados(envio))
@@ -167,7 +162,9 @@ def _situacao(pool, estado, ligacoes, wix_ok):
         else:
             docs = ("—", "cinza")
 
-        if status == "aprovada":
+        if precisa and auto and not novo:
+            situacao = "Só OCR · falta análise"
+        elif status == "aprovada":
             situacao = "Aprovada"
         elif auto:
             situacao = _SITUACAO_POR_RESULTADO.get(auto.get("resultado"), "Apto com ajustes")
@@ -181,9 +178,9 @@ def _situacao(pool, estado, ligacoes, wix_ok):
             return (d.get("curto", "—"), d.get("cor", "cinza")) if auto else ("—", "cinza")
 
         linhas.append({"dig": dig, "nome": r["Entidade"], "pos": int(r["pos_pool"]), "nota": int(r["Nota"]),
-                       "envio": envio, "como": como, "auto": auto, "status": status, "precisa": precisa,
+                       "envio": envio, "como": como, "auto": auto, "status": status, "precisa": precisa, "novo": novo,
                        "docs": docs, "cartao": doc("cartao"), "estatuto": doc("estatuto"), "ata": doc("ata"),
-                       "situacao": situacao})
+                       "situacao": "Reenvio · revisar" if novo else situacao})
     return linhas
 
 
@@ -192,6 +189,8 @@ def _guardar(reg, analise, arquivos, origem, como, versao, info_ia=None):
     analise = (resumo_compacto, para_salvar) — da IA ou da leitura antiga.
     info_ia (só na leitura pela IA): a leitura completa vai para doc_leitura, de
     onde sai o relatório da entidade sem pagar uma nova leitura."""
+    if not (info_ia and info_ia.get("leitura")) and (reg.get("doc_leitura") or {}).get("leitura"):
+        raise ValueError("OCR não substitui uma leitura estruturada.")
     r, salvar = analise
     r = dict(r)
     hoje = dt.date.today().strftime("%d/%m/%Y")
@@ -266,9 +265,18 @@ def _analisar(arquivos, dig, nome, progresso=None):
 # ------------------------------------------------------------------ tela
 
 def mostrar():
-    _ui.cabecalho(3, "Documentos de todas as inscritas não eliminadas: só quem está apta aqui ganha posição "
-                     "no Ranking. Confira, aprove (por exemplo, quando só falta a conferência da equipe) "
-                     "ou exclua com motivo.")
+    from telas import inicio
+    _ui.cabecalho(3)
+    ss = st.session_state
+    filtro = ss.pop("_abrir_filtro", None)
+    abrir = ss.pop("_abrir_cnpj", None)
+    if filtro or abrir:
+        ss["_doc_sel"] = abrir
+        ss["_filtro_doc"] = filtro or "Todas"
+        ss["_busca_doc"] = ""
+        ss["_quadro_v"] = ss.get("_quadro_v", 0) + 1
+    if not ss.get("_doc_sel"):
+        inicio.sinal()
 
     dados = st.session_state.get("dados")
     if dados is None or not st.session_state.get("mapa_ok"):
@@ -287,7 +295,7 @@ def mostrar():
 
     msg = st.session_state.pop("_doc_msg", None)
     if msg:
-        st.success(msg)
+        (st.warning if ss.pop("_doc_alerta", False) else st.success)(msg)
 
     estado = _calculo.estado()
     wix_ok, envios = wix.ativo(), []
@@ -305,33 +313,71 @@ def mostrar():
                                   for d, n in zip(f["dig"], f["Entidade"])]) if envios else {}
     linhas = _situacao(pool, estado, ligacoes, wix_ok)
 
-    _metricas(linhas, f, wix_ok)
-    _para_conferir(dados, pool, ligacoes)
-    _lote(linhas, estado)
-    _baixar_todos(linhas, estado)
-    st.caption("Os avisos às pendentes (e-mail e WhatsApp) ficam no Ranking, em \"A resolver\".")
-
-    dig = _quadro(linhas)
-    if dig:
-        linha = next(l for l in linhas if l["dig"] == dig)
-        _detalhe(f, linha, estado, contatos)
-    else:
-        st.caption("Clique numa linha do quadro para ver o detalhe e decidir.")
-
-    _banco_descartadas(f)
-
-
-def _para_conferir(dados, pool, ligacoes):
-    """Topo da tela (pedido da Karine, 16/12/2026): as que só esperam a equipe conferir, resolvidas aqui."""
     from telas import _conferir
-    try:
-        docs = _calculo._docs(dados) or {}
-    except Exception as erro:  # nunca derruba a tela
-        print(f"[documental] conferência ({type(erro).__name__})")
+    docs = _calculo._docs(dados)
+    equipe = set(_conferir.da_equipe(docs, pool["dig"]))
+    sem_posicao = set(pool.loc[pool["Posição"].isna(), "dig"])
+    opcoes = ["Todas", "Na fila", "Conferir", "Sem posição", "Reenvios"]
+    selecionada = ss.get("_doc_sel")
+    if not selecionada:
+        secao = st.segmented_control("Área", ["Organizações", "Leitura manual", "Relatórios", "Descartadas"],
+                                     default="Organizações", label_visibility="collapsed")
+        if secao == "Leitura manual":
+            _lote(linhas, estado)
+            return
+        if secao == "Relatórios":
+            _baixar_todos(linhas, estado)
+            st.caption("Para revisar uma organização, abra o filtro Conferir em Organizações.")
+            return
+        if secao == "Descartadas":
+            _banco_descartadas(f)
+            return
+        _metricas(linhas, f, wix_ok)
+        c, b = st.columns([3, 2], vertical_alignment="bottom")
+        ss["_filtro_doc"] = c.segmented_control("Mostrar", opcoes,
+            default=ss.get("_filtro_doc", "Todas"), key="doc_filtro") or "Todas"
+        ss["_busca_doc"] = b.text_input("Organização ou CNPJ", value=ss.get("_busca_doc", ""),
+                                         key="doc_busca").strip()
+    busca = ss.get("_busca_doc", "").casefold()
+    filtro = ss.get("_filtro_doc", "Todas")
+    visiveis = [l for l in linhas if
+                (not busca or busca in l["nome"].casefold() or
+                 (so_digitos(busca) and so_digitos(busca) in l["dig"])) and
+                {"Todas": True, "Na fila": l["precisa"], "Conferir": l["dig"] in equipe,
+                 "Sem posição": l["dig"] in sem_posicao, "Reenvios": l["novo"]}[filtro]]
+    if not selecionada:
+        if not visiveis:
+            st.info("Nenhuma organização neste filtro." if wix_ok else "Wix indisponível. Fila não confirmada.")
+        elif _quadro(visiveis):
+            ss["_fila_doc"] = [l["dig"] for l in visiveis]
+            st.rerun()
         return
-    nomes = dict(zip(pool["dig"], pool["Entidade"]))
-    _conferir.caixa(docs, nomes, lambda d: wix.baixar_envio(ligacoes[d][0]) if ligacoes.get(d, (None,))[0] else None,
-                    titulo="Para a equipe conferir", chave="doc")
+
+    por_id = {l["dig"]: l for l in linhas}
+    if abrir:
+        ss["_fila_doc"] = list(por_id)
+    fila = [d for d in ss.get("_fila_doc", list(por_id)) if d in por_id]
+    if selecionada not in fila:
+        ss.pop("_doc_sel", None)
+        ss["_quadro_v"] = ss.get("_quadro_v", 0) + 1
+        st.rerun()
+    i = fila.index(selecionada)
+    voltar, ant, pos, prox = st.columns([2, 1, 1, 1], vertical_alignment="center")
+    if voltar.button("Voltar à lista", icon=":material/arrow_back:"):
+        ss.pop("_doc_sel", None)
+        ss["_quadro_v"] = ss.get("_quadro_v", 0) + 1
+        st.rerun()
+    pos.caption(f"{i + 1} de {len(fila)}")
+    if ant.button("Anterior", disabled=i == 0):
+        ss["_doc_sel"] = fila[i-1]
+        st.rerun()
+    if prox.button("Próxima", disabled=i == len(fila)-1):
+        ss["_doc_sel"] = fila[i+1]
+        st.rerun()
+    if sum(l["dig"] == selecionada for l in linhas) != 1 or not selecionada:
+        st.error("CNPJ ausente ou repetido. Resolva o cadastro em Inscrições antes de decidir.")
+        return
+    _detalhe(f, por_id[selecionada], estado, contatos)
 
 
 def _pontos_lidos(auto):
@@ -380,14 +426,15 @@ def _metricas(linhas, f, wix_ok):
                 help="Todas as não eliminadas: a análise dos documentos vale para todas.")
     c[1].metric("Com documentos", com_docs,
                 help="Documentos encontrados no Wix (pelo CNPJ, e-mail ou nome completo) ou enviados à mão.")
-    c[2].metric("Lidas", sum(1 for l in linhas if l["auto"]))
+    c[2].metric("Na fila de leitura", sum(1 for l in linhas if l["precisa"]) if wix_ok else "—",
+                help="A leitura manual e a rotina diária podem usar métodos diferentes.")
     c[3].metric("Aprovadas / excluídas",
                 f"{sum(1 for l in linhas if l['status'] == 'aprovada')} / {int((f['doc_status'] == 'excluida').sum())}")
     cols = st.columns([3, 1], vertical_alignment="center")
     if wix_ok:
         cols[0].caption("Documentos do Wix ligados à inscrição pelo CNPJ (ou e-mail do responsável). "
                         "Aprovando uma, ela ganha posição no Ranking.")
-        if cols[1].button("Atualizar do Wix", icon=":material/refresh:", width="stretch"):
+        if cols[1].button("Atualizar anexos do Wix", icon=":material/refresh:", width="stretch"):
             _envios_wix.clear()
             st.rerun()
     else:
@@ -412,6 +459,9 @@ def _trava():
     Bloqueada por padrão: só a liberação (com confirmação) abre os botões de leitura."""
     from regras import liberacao
     est = liberacao.estado()
+    if est.get("erro"):
+        st.error(est["erro"])
+        return False
     if est.get("liberada"):
         c = st.columns([4, 1], vertical_alignment="center")
         c[0].success(f"Leitura liberada em {_quando_br(est.get('quando'))} ({est.get('por', '—')}).",
@@ -438,8 +488,8 @@ def _lote(linhas, estado):
     """Leitura dos documentos — SÓ quando a Karine liberar e mandar (nunca sozinha):
     escolhe quantas (as mais bem colocadas primeiro) e vê o custo antes."""
     pend = sorted((l for l in linhas if l["precisa"]), key=lambda l: l["pos"])
-    with st.expander(f"Leitura pela IA (API, com custo) · {len(pend)} com documentos novos a ler",
-                     icon=":material/smart_toy:"):
+    st.subheader(f"Leitura manual · {len(pend)} na fila")
+    with st.container(border=True):
         if not _trava():
             if pend:
                 st.caption(f"{len(pend)} entidade(s) já enviaram documentos e esperam a liberação.")
@@ -448,7 +498,7 @@ def _lote(linhas, estado):
             st.caption("Nenhuma entidade com documentos esperando leitura.")
             return
         st.caption(f"{len(pend)} entidade(s) com documentos ainda não lidos pela IA (nunca lidos, "
-                   "lidos só pela leitura antiga ou que mandaram arquivos novos). A leitura só acontece "
+                   "lidos só pela leitura antiga ou que mandaram arquivos novos). Este lote manual só começa "
                    "quando você mandar.")
         if dt.date.today() <= _FIM_INSCRICOES:
             st.info(f"As inscrições vão até {_FIM_INSCRICOES:%d/%m/%Y}. Ler antes disso gasta crédito com "
@@ -464,7 +514,7 @@ def _lote(linhas, estado):
                         + f" · :material/schedule: cerca de **{minutos:.0f} min**")
         else:
             st.markdown(f":material/schedule: Leitura gratuita, cerca de **{n * 2} min** · leitura por IA "
-                        "desligada: vai a leitura automática antiga (OCR), menos precisa.")
+                        "desligada: vai a extração de texto (OCR), que não conclui a avaliação documental.")
         escolhidas = pend[:n]
         st.caption("Vão ser lidas: " + " · ".join(f"{l['pos']}º {l['nome']}" for l in escolhidas))
         ok = st.checkbox("Confirmo a leitura" + (" e o custo estimado" if ia_on else ""), key="doc_conf")
@@ -540,6 +590,7 @@ def _lote_ia(escolhidas, estado):
     if falhas:
         msg += " Não consegui baixar/ler: " + ", ".join(falhas) + " — abra o detalhe e confira."
     st.session_state["_doc_msg"] = msg
+    st.session_state["_doc_alerta"] = bool(falhas or sobra)
     if sobra:  # IA fora do ar ou sem crédito: lê essas pela leitura antiga
         _lote_antigo(sobra, estado, prefixo=msg + " As demais foram pela leitura antiga (IA indisponível).")
         return
@@ -565,12 +616,13 @@ def _lote_antigo(pend, estado, prefixo=""):
             print(f"[documental] lote: falhou a entidade {i + 1} de {n} ({type(erro).__name__})")
             falhas.append(l["nome"])
     barra.empty()
-    msg = (prefixo + " " if prefixo else "") + f"{n - len(falhas)} de {n} analisadas pela leitura antiga."
+    msg = (prefixo + " " if prefixo else "") + f"{n - len(falhas)} de {n} com texto extraído por OCR. Ainda falta a análise estruturada para o Ranking."
     if falhas:
         msg += " Não consegui ler: " + ", ".join(falhas) + " — abra o detalhe e confira à mão."
     if avisos:
         msg += " " + " ".join(sorted(avisos))
     st.session_state["_doc_msg"] = msg
+    st.session_state["_doc_alerta"] = True
     st.rerun()
 
 
@@ -588,12 +640,12 @@ def _quadro(linhas):
         return [f"background-color:{tema.COR_STATUS[c][0]};color:{tema.COR_STATUS[c][1]}" for c in cores[col.name]]
 
     st.subheader("Quadro das inscritas")
-    st.caption("Verde = conforme · amarelo = conferir · vermelho = não atende · cinza = sem documento ou "
+    st.caption("Selecione uma linha para abrir o prontuário. Verde = conforme · amarelo = conferir · vermelho = não atende · cinza = sem documento ou "
                "ainda não analisada. Cartão mostra o tempo de funcionamento; Estatuto, o artigo do esporte.")
     versao = st.session_state.get("_quadro_v", 0)
     ev = st.dataframe(
         df.style.apply(_pinta, subset=list(cores.columns)),
-        hide_index=True, width="stretch", height=min(36 * (len(df) + 1) + 4, 1110),
+        hide_index=True, width="stretch", height=min(36 * (len(df) + 1) + 4, 390),
         on_select="rerun", selection_mode="single-row", key=f"quadro_doc_{versao}",
         column_config={"Nº": st.column_config.NumberColumn("Nº", width="small", help="Aptas primeiro (pela posição), depois as pendentes (pela nota)."),
                        "Nota": st.column_config.NumberColumn("Nota", width="small"),
@@ -603,6 +655,8 @@ def _quadro(linhas):
     if rows:
         st.session_state["_doc_sel"] = linhas[rows[0]]["dig"]
     sel = st.session_state.get("_doc_sel")
+    if rows and not sel:
+        st.warning("Essa inscrição não tem CNPJ. Confira o cadastro em Inscrições.")
     return sel if any(l["dig"] == sel for l in linhas) else None
 
 
@@ -633,22 +687,71 @@ def _detalhe(f, linha, estado, contatos):
     auto = _auto_atual(reg, dig)
 
     with st.container(border=True):
-        topo = st.columns([6, 1], vertical_alignment="center")
-        topo[0].markdown(f"### {_md(r['Entidade'])}")
-        if topo[1].button("Fechar", key=f"fechar_{dig}", width="stretch"):
-            st.session_state.pop("_doc_sel", None)
-            st.session_state["_quadro_v"] = st.session_state.get("_quadro_v", 0) + 1
-            st.rerun()
+        st.subheader(str(r["Entidade"]))
+        st.caption(f"{_cnpj_fmt(dig)} · {linha['situacao']}")
         if linha["envio"]:
             origem = f"no Wix (ligados pelo {linha['como']})"
         elif auto and auto.get("origem") == "manual":
             origem = f"enviados à mão em {auto.get('data', '—')}"
         else:
-            origem = "não encontrados no Wix"
+            origem = "consulta indisponível" if linha["docs"][0] == "—" else "não encontrados no Wix"
         pos = f"posição {int(r['Posição'])}" if pd.notna(r['Posição']) else "sem posição (pendente)"
         st.caption(f"Nota {int(r['Nota'])} · {pos} · {_md(r['Cidade'])}/{r['UF']} · "
                    f"documentos {origem}" + (f" · analisados em {auto.get('data')}" if auto else ""))
-        _cartao_novo(dig, r["Entidade"])
+        if not linha["envio"] and not auto:
+            st.caption("Não foi possível confirmar os anexos." if linha["docs"][0] == "—"
+                       else "Nenhum anexo encontrado.")
+        if linha["novo"]:
+            st.warning("Novo envio no Wix. O parecer anterior pertence à versão antiga. Revise antes de decidir.")
+        opcoes = ["Decisão", "Parecer", "Arquivos", "Pontuação", "Histórico"]
+        if (st.session_state.get(f"jump_{dig}") or st.session_state.get(f"abrir_docs_{dig}")):
+            st.session_state[f"prontuario_{dig}"] = "Arquivos"
+        aba = st.segmented_control("Prontuário", opcoes, default="Decisão", key=f"prontuario_{dig}") or "Decisão"
+        if aba == "Pontuação":
+            _ui.ficha(f, r["Entidade"], st.session_state["dados"], st.session_state["mapa"], selecionada=r)
+            return
+        if aba == "Histórico":
+            st.write("Última análise", (auto or {}).get("data") or "Sem registro")
+            st.write("Decisão da equipe", reg.get("doc_status", "pendente"))
+            if reg.get("doc_motivo"):
+                st.write(reg["doc_motivo"])
+            if nuvem.ativo():
+                try:
+                    eventos = [e for e in nuvem.historico(200) if isinstance(e.get("detalhe"), dict)
+                               and e["detalhe"].get("cnpj") == dig]
+                    st.caption("Eventos deste CNPJ entre as 200 alterações mais recentes da equipe.")
+                    if eventos:
+                        st.dataframe([{k: e.get(k) for k in ("quando", "quem", "acao")} for e in eventos],
+                                     hide_index=True, width="stretch")
+                    else:
+                        st.caption("Nenhum evento encontrado nesse intervalo.")
+                except Exception:
+                    st.warning("Histórico temporariamente indisponível.")
+            return
+        if aba == "Arquivos":
+            _documentos(dig, r, linha, reg)
+            return
+        if aba == "Decisão":
+            if linha["precisa"] and auto and not linha["novo"]:
+                st.warning("Apenas o texto foi extraído. A análise documental ainda não está concluída.")
+            motivo = (_calculo._docs(st.session_state["dados"]).get(dig) or {}).get("motivo")
+            if motivo:
+                st.info(motivo)
+            if auto:
+                for chave, titulo, _ in _DOCS:
+                    info = auto.get(chave) or {}
+                    st.write(f"**{titulo}** · {info.get('curto') or 'Sem conclusão'}")
+                    for cor, texto, *_ in info.get("linhas", []):
+                        if cor != "verde":
+                            st.caption(texto)
+            else:
+                st.info("Sem análise. Consulte os anexos em Arquivos ou acompanhe a fila de leitura.")
+            _cartao_novo(dig, r["Entidade"])
+            if linha["novo"] and reg.get("doc_status") != "aprovada":
+                st.warning("Confira o novo envio em Arquivos. A aprovação anterior à releitura está bloqueada.")
+            else:
+                _acoes(r, reg, auto, contatos.get(dig, []), dig)
+            return
 
         teste = st.session_state.get(f"_teste_{dig}")
         if teste:
@@ -677,15 +780,12 @@ def _detalhe(f, linha, estado, contatos):
                                         "páginas e o que o sistema decidiu em cada item. Abre no navegador; "
                                         "para PDF, use Imprimir > Salvar como PDF.")
         elif linha["envio"]:
-            st.info("Documentos encontrados no Wix, ainda não analisados. Use **Analisar agora** abaixo "
+            st.info("Documentos encontrados no Wix, ainda não analisados. Use **Analisar agora** em Arquivos "
                     "(ou o botão de lote acima, para todas de uma vez).")
         else:
-            st.info("Esta entidade ainda não enviou documentos pelo Wix. Peça os documentos ou, se "
+            st.info("Não há documentos disponíveis nesta consulta. Peça os documentos ou, se "
                     "chegaram por e-mail, suba à mão em **Enviar documentos à mão** abaixo.")
 
-        _acoes(r, reg, auto, contatos.get(dig, []), dig)
-        st.divider()
-        _documentos(dig, r, linha, reg)
 
 
 def _cartoes(auto, dig):
@@ -765,6 +865,7 @@ def _acoes(r, reg, auto, emails, dig):
                 reg["doc_status"] = "excluida"
                 reg["doc_motivo"] = motivo.strip()
                 st.session_state.pop("_doc_sel", None)
+                st.session_state["_quadro_v"] = st.session_state.get("_quadro_v", 0) + 1
                 _salvar_e_recarregar("Excluída. Ela sai do Ranking com o motivo.")
 
 
@@ -775,7 +876,7 @@ def _documentos(dig, r, linha, reg):
     precisa = linha["precisa"] or (linha["envio"] and not reg.get("doc_auto"))
     from regras import liberacao
     livre = liberacao.liberada()  # leitura só depois que a Karine liberar
-    trava = None if livre else "Leitura bloqueada: libere em Leitura dos documentos, no topo da tela."
+    trava = None if livre else "Confira a autorização em Documentos → Leitura manual."
     c = st.columns(3)
     if linha["envio"]:
         rotulo = "Analisar agora" if precisa else "Analisar de novo"
@@ -859,11 +960,17 @@ def _analisar_e_guardar(dig, r, reg, arquivos, origem, como, versao):
                  "corrompido ou uma digitalização muito ruim — confira à mão.")
         return
     barra.empty()
+    if not (info_ia and info_ia.get("leitura")) and (reg.get("doc_leitura") or {}).get("leitura"):
+        st.warning("Só foi possível extrair o texto. A análise anterior foi preservada. Tente a leitura completa novamente.")
+        return
+    if not info_ia:
+        aviso = "O OCR extraiu texto. Ainda falta a análise estruturada para o Ranking."
     _guardar(reg, analise, arquivos, origem, como, versao, info_ia=info_ia)
     st.session_state[f"_arq_{dig}"] = arquivos
     if p is not None:
         st.session_state.setdefault("_pareceres", {})[dig] = {"assinatura": conferencia.assinatura(arquivos),
                                                              "parecer": p}
+    st.session_state["_doc_alerta"] = bool(aviso)
     _salvar_e_recarregar("Análise concluída e salva." + (f" {aviso}" if aviso else ""))
 
 

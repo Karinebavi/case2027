@@ -188,8 +188,39 @@ def parar_com_erro(erro):
     print(f"[nuvem] parar_com_erro ({type(erro).__name__})")  # sem detalhe: pode citar processo/<CNPJ>
     if _robo():
         raise erro  # o robô para e avisa no GitHub, sem gravar nada
+    if isinstance(erro, Conflito):
+        st.session_state.pop("processo", None)
+        st.session_state.pop("dados", None)
+        st.error("Outra sessão alterou o registro. Recarregue e confira os dados antes de repetir a ação.")
+        st.stop()
     st.error(
         "Não consegui acessar o banco de dados na nuvem, então parei para não "
         "perder nada. Tente recarregar a página em 1 minuto. Se o Supabase ficou "
         "uma semana sem uso ele pausa: entre em supabase.com e clique em 'Restore'.")
     st.stop()
+
+class Conflito(NuvemErro):
+    """Outro usuário ou robô já atualizou este registro."""
+
+
+def ler_versao(chave):
+    r = requests.get(_rest("armazenamento"), headers=_headers(),
+                     params={"chave": f"eq.{chave}", "select": "conteudo,atualizado_em"}, timeout=TIMEOUT)
+    linhas = _checar(r, "consultar versão").json()
+    return (linhas[0]["conteudo"], linhas[0]["atualizado_em"]) if linhas else (None, None)
+
+
+def gravar_versao(chave, conteudo, versao):
+    """O próprio banco verifica a versão ao gravar. Ausência exige inserção exclusiva."""
+    corpo = {"conteudo": conteudo, "atualizado_por": quem()}
+    h = _headers({"Prefer": "return=representation"})
+    if versao is None:
+        r = requests.post(_rest("armazenamento"), headers=h, params={"select": "atualizado_em"},
+                          json={**corpo, "chave": chave}, timeout=TIMEOUT)
+    else:
+        r = requests.patch(_rest("armazenamento"), headers=h, json=corpo,
+                           params={"chave": f"eq.{chave}", "atualizado_em": f"eq.{versao}",
+                                   "select": "atualizado_em"}, timeout=TIMEOUT)
+    if r.status_code == 409 or not _checar(r, "salvar versão").json():
+        raise Conflito("Registro atualizado em outra sessão.")
+    return r.json()[0]["atualizado_em"]

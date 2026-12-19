@@ -42,10 +42,15 @@ def _docs(dados):
     from regras import doc_status
     try:
         rf, av = _externos()
-        return doc_status.resultados(estado(), dados, receita=rf, avisos_docs=av)
-    except Exception as erro:  # nunca derruba o Ranking: sem docs, classifica como antes
+        resultado = doc_status.resultados(estado(), dados, receita=rf, avisos_docs=av)
+        if not isinstance(resultado, dict):
+            raise ValueError("Resultado documental inválido")
+        return resultado
+    except Exception as erro:
         print(f"[calculo] documentos ({type(erro).__name__})")
-        return None
+        st.error("Conferência documental indisponível. Classificação suspensa para proteger o resultado. Recarregue a página.")
+        st.stop()
+        raise RuntimeError("Classificação suspensa") from erro
 
 
 def _foto(est):
@@ -86,7 +91,7 @@ def salvar_estado():
              if foto.get(d) != js and not (d not in foto and js == vazio)]
     if not mudou:
         return
-    processo.salvar(est, so_estes=mudou)
+    processo.salvar(est, so_estes=mudou, anteriores=foto)
     for d in mudou:
         antes = json.loads(foto[d]) if d in foto else processo._padrao()
         depois = est[d]
@@ -97,7 +102,7 @@ def salvar_estado():
             if antes.get(k) != depois.get(k):
                 campos[k] = "(alterado)"
         nuvem.registrar("processo", {"cnpj": d, "mudancas": campos})
-    st.session_state["_processo_foto"] = atual
+    st.session_state["_processo_foto"] = {**foto, **{d: atual[d] for d in mudou}}
 
 
 def funil_df(dados, mapa, vagas, pool_size):

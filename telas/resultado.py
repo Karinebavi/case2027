@@ -575,7 +575,12 @@ def mostrar():
         entidade = disp.iloc[linhas[0]]["Entidade"]
         with st.container(border=True):
             st.subheader(entidade)
-            _ui.ficha(f, entidade, dados, mapa)
+            selecionada = vista.iloc[linhas[0]]
+            if 3 in _ui.PAGINAS and selecionada["Status"] != "Eliminada":
+                if st.button("Abrir prontuário", icon=":material/folder_open:"):
+                    st.session_state["_abrir_cnpj"] = selecionada["dig"]
+                    st.switch_page(_ui.PAGINAS[3])
+            _ui.ficha(f, entidade, dados, mapa, selecionada=selecionada)
     elif len(linhas) >= 2:
         _comparar(vista.iloc[linhas], dados, mapa)
 

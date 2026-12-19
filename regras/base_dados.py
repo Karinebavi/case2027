@@ -12,7 +12,8 @@ nuvem (chave "base/inscricoes.csv"); sem ele, nesta máquina/pasta.
 """
 import io
 import os
-from datetime import datetime
+from datetime import datetime, timezone
+import tempfile
 
 import pandas as pd
 
@@ -37,17 +38,17 @@ def carregar():
     """Lê a base acumulada (ou uma tabela vazia com as colunas canônicas)."""
     if nuvem.ativo():
         try:
-            texto = nuvem.ler(CHAVE_NUVEM)
+            texto, versao = nuvem.ler_versao(CHAVE_NUVEM)
         except Exception as erro:
             nuvem.parar_com_erro(erro)
-        if not texto:
-            return _vazia()
-        return pd.read_csv(io.StringIO(texto), dtype=str, keep_default_na=False)
+        base = _vazia() if texto is None else pd.read_csv(io.StringIO(texto), dtype=str, keep_default_na=False)
+        base.attrs["versao_base"] = versao
+        return base
     if os.path.exists(ARQUIVO):
         try:
             return pd.read_csv(ARQUIVO, dtype=str, keep_default_na=False)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError("Não foi possível ler a base local. Gravação interrompida.") from exc
     return _vazia()
 
 
@@ -64,12 +65,20 @@ def para_telas(df):
 def salvar(df):
     if nuvem.ativo():
         try:
-            nuvem.gravar({CHAVE_NUVEM: df.to_csv(index=False)})
+            df.attrs["versao_base"] = nuvem.gravar_versao(
+                CHAVE_NUVEM, df.to_csv(index=False), df.attrs["versao_base"])
         except Exception as erro:
             nuvem.parar_com_erro(erro)
         return
     os.makedirs(PASTA, exist_ok=True)
-    df.to_csv(ARQUIVO, index=False, encoding="utf-8")
+    with tempfile.NamedTemporaryFile(dir=PASTA, delete=False) as tmp:
+        nome = tmp.name
+    try:
+        df.to_csv(nome, index=False, encoding="utf-8")
+        os.replace(nome, ARQUIVO)
+    finally:
+        if os.path.exists(nome):
+            os.unlink(nome)
 
 
 def limpar():
@@ -89,8 +98,21 @@ def limpar():
 
 
 def _ordem_data(v):
-    d = parse_data(v)
-    return d.toordinal() if d else 0
+    valor = str(v).strip()
+    try:
+        t = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+    except ValueError:
+        d = parse_data(v)
+        if not d:
+            return 0
+        try:
+            t = datetime.fromisoformat(d.isoformat() + valor[10:])
+        except ValueError:
+            t = datetime.combine(d, datetime.min.time())
+    if t.tzinfo:
+        t = t.astimezone(timezone.utc)
+    return ((t.toordinal() * 86400 + t.hour * 3600 + t.minute * 60 + t.second)
+            * 1000000 + t.microsecond)
 
 
 def acumular(base, novos):
@@ -113,7 +135,11 @@ def acumular(base, novos):
     juntas = pd.concat([base, novos], ignore_index=True)
     juntas["_ordem"] = juntas["data_envio"].map(_ordem_data) if "data_envio" in juntas.columns else 0
     # mantém a mais recente (maior data de envio) quando o CNPJ se repete
-    juntas = juntas.sort_values("_ordem", kind="stable")
+    if "id_envio" in juntas.columns:
+        juntas["_desempate"] = juntas["id_envio"].fillna("").astype(str)
+        juntas = juntas.sort_values(["_ordem", "_desempate"], kind="stable")
+    else:
+        juntas = juntas.sort_values("_ordem", kind="stable")
     com_cnpj = juntas[juntas["_cnpj"] != ""].drop_duplicates("_cnpj", keep="last")
     sem_cnpj = juntas[juntas["_cnpj"] == ""]
     if "id_envio" in sem_cnpj.columns:
@@ -124,4 +150,6 @@ def acumular(base, novos):
 
     final = final.drop(columns=[c for c in ["_cnpj", "_ordem"] if c in final.columns])
     colunas = [c for c in normalizacao.chaves() if c in final.columns]
-    return final[colunas], set(cnpjs_novos), n_atualizados
+    final = final[colunas]
+    final.attrs.update(base.attrs)
+    return final, set(cnpjs_novos), n_atualizados

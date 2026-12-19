@@ -261,9 +261,13 @@ def corrigir(chave, novo, quem):
     if not alvo.any():
         return False
     antigo = so_digitos(base.loc[alvo, "cnpj"].iloc[0])
+    if alvo.sum() != 1 or (base.loc[~alvo, "cnpj"].map(so_digitos) == novo).any():
+        raise ValueError("CNPJ já utilizado ou inscrição ambígua. Confira os dois cadastros antes de continuar.")
+    est = processo.carregar()
+    if antigo != novo and novo in est:
+        raise ValueError("O CNPJ de destino já tem histórico. Confira os registros antes de corrigir.")
     base.loc[alvo, "cnpj"] = formatar(novo)
     base_dados.salvar(base)
-    est = processo.carregar()
     if antigo in est and novo not in est:
         est[novo] = est.pop(antigo)
         processo.salvar(est, so_estes=[novo])

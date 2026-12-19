@@ -31,9 +31,11 @@ if os.path.exists(_LOGO):
         pass
 
 # ---------- navegação: as etapas da seleção, na ordem do processo ----------
+from telas import inicio
+
 PAGINAS = {
-    1: st.Page(importar.mostrar, title="Inscrições", icon=":material/inbox:", url_path="inscricoes",
-               default=True),
+    0: st.Page(inicio.mostrar, title="Início", icon=":material/home:", default=True),
+    1: st.Page(importar.mostrar, title="Inscrições", icon=":material/inbox:", url_path="inscricoes"),
     2: st.Page(resultado.mostrar, title="Ranking", icon=":material/leaderboard:", url_path="ranking"),
     3: st.Page(documental.mostrar, title="Documentos", icon=":material/folder_open:", url_path="documentos"),
     4: st.Page(analises.mostrar, title="Patrocinador", icon=":material/handshake:", url_path="patrocinador"),
@@ -61,7 +63,7 @@ if "vagas" not in st.session_state:  # quantidade de vagas salva no banco (vale 
     from regras import vagas as _vagas
     st.session_state["vagas"] = _vagas.carregar()
 
-pagina = st.navigation({"Seleção": [PAGINAS[i] for i in range(1, 7)],
+pagina = st.navigation({"Meu trabalho": [PAGINAS[0]], "Seleção": [PAGINAS[i] for i in range(1, 7)],
                         "Acompanhar": [PAGINAS[7]]}, position="sidebar")
 
 with st.sidebar:
