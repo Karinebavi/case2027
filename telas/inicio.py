@@ -20,7 +20,6 @@ def sinal():
 def mostrar():
     st.title("Visão do dia")
     st.caption(_ui.contexto())
-    sinal()
     ultima = atualizacao.ultima()
     if ultima and ultima.get("quando"):
         hora = dt.datetime.fromisoformat(ultima["quando"]).astimezone(monitor.BR)
@@ -32,7 +31,8 @@ def mostrar():
         st.caption("Wix · Ainda não há confirmação de importação disponível.")
     if st.button("Atualizar dados salvos", icon=":material/refresh:",
                  help="Relê a base e o processo. Não executa leitura por IA."):
-        from telas import importar
+        from telas import importar, documental
+        documental._envios_wix.clear()
         importar._carregar_base_para_sessao()
         st.session_state.pop("processo", None)
         _calculo._externos.clear()
@@ -52,6 +52,36 @@ def mostrar():
         with col.container(border=True):
             st.metric(label, int(n))
     est = _calculo.estado()
+    from telas import documental
+    wix_ok, _, ligacoes = documental.vinculos(dados, f)
+    fila, reenvios, recentes = 0, 0, []
+    for dig in ativas["dig"]:
+        reg = est.get(dig, {})
+        leitura = reg.get("doc_leitura") or {}
+        if leitura.get("leitura"):
+            try:
+                recentes.append(dt.datetime.strptime(leitura["data"], "%d/%m/%Y").date())
+            except (KeyError, ValueError, TypeError):
+                pass
+        envio = (ligacoes.get(dig) or (None, None))[0]
+        if envio and monitor.precisa_ler(reg, documental._versao(envio), True):
+            fila += 1
+            if leitura.get("leitura"):
+                reenvios += 1
+    if not wix_ok:
+        st.warning("Fila não confirmada. A consulta de anexos do Wix está indisponível.")
+    elif fila:
+        st.warning(f"{fila} na fila de análise · {reenvios} reenvios após leitura completa.")
+    else:
+        st.success("Fila de leitura em dia · Nenhum envio aguardando análise estruturada.")
+    if recentes:
+        dia = max(recentes)
+        st.caption(f"Últimas leituras em {dia:%d/%m/%Y} · {recentes.count(dia)} registros dessa data. "
+                   "O fim da leitura não significa aprovação da equipe.")
+    with st.popover("Monitor da rotina diária", icon=":material/schedule:"):
+        sinal()
+        st.caption("O agendamento é acompanhado separadamente da fila de anexos. "
+                   "Uma leitura feita pela equipe não registra o fechamento da rotina.")
     sem_analise = sum(1 for dig in ativas["dig"] if (docs.get(dig) or {}).get("resultado") == "NAO_LIDA")
     apenas_ocr = sum(1 for dig in ativas["dig"] if (docs.get(dig) or {}).get("resultado") == "NAO_LIDA"
                      and est.get(dig, {}).get("doc_auto") and not (est[dig].get("doc_leitura") or {}).get("leitura"))
@@ -61,7 +91,7 @@ def mostrar():
     st.subheader("Próximas ações")
     for nome, filtro, ajuda in [
         ("Conferir com a equipe", "Conferir", f"{len(conferir)} com pendência exclusiva de conferência"),
-        ("Ver fila de leitura", "Na fila", "Verifique anexos novos e reenvios do Wix"),
+        ("Ver fila de leitura", "Na fila", f"{fila} aguardando análise" if wix_ok else "Consulta indisponível"),
         ("Acompanhar pendências", "Sem posição", "Veja quem ainda não tem posição e o motivo"),
     ]:
         c, d = st.columns([2, 3], vertical_alignment="center")

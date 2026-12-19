@@ -264,6 +264,24 @@ def _analisar(arquivos, dig, nome, progresso=None):
 
 # ------------------------------------------------------------------ tela
 
+def vinculos(dados, f):
+    """Consulta os anexos uma vez e compartilha a associação entre início e prontuários."""
+    wix_ok, envios = wix.ativo(), []
+    if wix_ok:
+        envios, erro = _envios_wix()
+        if erro:
+            st.warning(erro + " Tente de novo em instantes.")
+            wix_ok = False
+    contatos = _contatos(dados)
+    # Liga os envios de documentos considerando a base inteira (não só o pool):
+    # um envio vai para a entidade de nome mais parecido, esteja ela no pool ou não.
+    ids = {so_digitos(c): str(i or "") for c, i in zip(dados.get("cnpj", []), dados.get("id_envio", []))}
+    ligacoes = wix.ligar(envios, [{"chave": d, "id_envio": ids.get(d, ""), "cnpj": d,
+                                   "emails": contatos.get(d, []), "nome": n}
+                                  for d, n in zip(f["dig"], f["Entidade"])]) if envios else {}
+    return wix_ok, contatos, ligacoes
+
+
 def mostrar():
     from telas import inicio
     _ui.cabecalho(3)
@@ -298,19 +316,7 @@ def mostrar():
         (st.warning if ss.pop("_doc_alerta", False) else st.success)(msg)
 
     estado = _calculo.estado()
-    wix_ok, envios = wix.ativo(), []
-    if wix_ok:
-        envios, erro = _envios_wix()
-        if erro:
-            st.warning(erro + " Tente de novo em instantes.")
-            wix_ok = False
-    contatos = _contatos(dados)
-    # Liga os envios de documentos considerando a base inteira (não só o pool):
-    # um envio vai para a entidade de nome mais parecido, esteja ela no pool ou não.
-    ids = {so_digitos(c): str(i or "") for c, i in zip(dados.get("cnpj", []), dados.get("id_envio", []))}
-    ligacoes = wix.ligar(envios, [{"chave": d, "id_envio": ids.get(d, ""), "cnpj": d,
-                                   "emails": contatos.get(d, []), "nome": n}
-                                  for d, n in zip(f["dig"], f["Entidade"])]) if envios else {}
+    wix_ok, contatos, ligacoes = vinculos(dados, f)
     linhas = _situacao(pool, estado, ligacoes, wix_ok)
 
     from telas import _conferir
