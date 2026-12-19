@@ -27,13 +27,13 @@ if "dados" not in st.session_state:
 
 
 @pytest.mark.parametrize("pagina,areas", [
-    ("resultado", ["A resolver", "Sugestões", "Classificação"]),
+    ("resultado", ["Consulta CNPJ", "A resolver", "Sugestões", "Classificação"]),
     ("importar", ["Conferir CNPJ", "Listas", "Importação", "Histórico", "Organizações"]),
     ("dashboard", ["Território", "Evolução", "Perfil", "Qualidade", "Visão geral"]),
     ("analises", ["Planilha", "Organizações"]),
     ("entrevistas", ["Realizar entrevista", "Agenda"]),
     ("fichas", ["Comunicação", "Reservas", "Dentro das vagas"]),
-    ("documental", ["Leitura manual", "Relatórios", "Descartadas", "Organizações"]),
+    ("documental", ["Consulta CNPJ", "Leitura manual", "Relatórios", "Descartadas", "Organizações"]),
 ])
 def test_secoes(pagina, areas, monkeypatch):
     from regras import nuvem, wix, acompanhamento

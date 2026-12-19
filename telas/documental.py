@@ -321,6 +321,9 @@ def mostrar():
 
     from telas import _conferir
     docs = _calculo._docs(dados)
+    posicoes = dict(zip(pool["dig"], pool["Posição"]))
+    for linha in linhas:
+        linha["ranking"] = posicoes.get(linha["dig"])
     equipe = set(_conferir.da_equipe(docs, pool["dig"]))
     sem_posicao = set(pool.loc[pool["Posição"].isna(), "dig"])
     opcoes = ["Todas", "Na fila", "Conferir", "Sem posição", "Reenvios"]
@@ -328,8 +331,12 @@ def mostrar():
     if not selecionada:
         if filtro:
             ss["doc_area"] = "Organizações"
-        secao = st.segmented_control("Área", ["Organizações", "Leitura manual", "Relatórios", "Descartadas"],
+        secao = st.segmented_control("Área", ["Organizações", "Consulta CNPJ", "Leitura manual", "Relatórios", "Descartadas"],
                                      default="Organizações", key="doc_area", label_visibility="collapsed")
+        if secao == "Consulta CNPJ":
+            from telas.resultado import consulta_cnpj
+            consulta_cnpj(dados, f)
+            return
         if secao == "Leitura manual":
             inicio.sinal()
             _lote(linhas, estado)
@@ -636,7 +643,7 @@ def _lote_antigo(pend, estado, prefixo=""):
 def _quadro(linhas):
     """Quadro do pool com um quadradinho colorido por documento. Devolve o CNPJ
     (dígitos) da linha escolhida, ou None."""
-    df = pd.DataFrame([{"Nº": l["pos"], "Entidade": l["nome"], "Nota": l["nota"],
+    df = pd.DataFrame([{"Nº": l["ranking"], "Entidade": l["nome"], "Nota": l["nota"],
                         "Documentos": l["docs"][0], "Cartão": l["cartao"][0], "Estatuto": l["estatuto"][0],
                         "Ata": l["ata"][0], "Situação": l["situacao"]} for l in linhas])
     cores = pd.DataFrame([{"Documentos": l["docs"][1], "Cartão": l["cartao"][1], "Estatuto": l["estatuto"][1],
@@ -653,7 +660,7 @@ def _quadro(linhas):
             _pinta, subset=list(cores.columns)),
         hide_index=True, width="stretch", height=min(36 * (len(df) + 1) + 4, 390),
         on_select="rerun", selection_mode="single-row", key=f"quadro_doc_{versao}",
-        column_config={"Nº": st.column_config.NumberColumn("Nº", width="small", help="Aptas primeiro (pela posição), depois as pendentes (pela nota)."),
+        column_config={"Nº": st.column_config.NumberColumn("Pos.", width="small", help="Posição no Ranking. Em branco para quem ainda não tem posição."),
                        "Nota": st.column_config.NumberColumn("Nota", width="small"),
                        "Entidade": st.column_config.TextColumn("Organização", width=235),
                        "Situação": st.column_config.TextColumn("Situação", width=160)},

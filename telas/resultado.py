@@ -255,14 +255,16 @@ def _a_resolver(dados, f, com_docs):
         docs = _calculo._docs(dados) or {}
         pend = f[f["Situação"] == "Pendente (documentos)"]
         nomes = dict(zip(pend["dig"], pend["Entidade"]))
+        qtd = sum(bool(docs.get(d, {}).get("cartao_data")) for d in nomes)
+        if qtd:
+            st.info(f"{qtd} com data do cartão pendente. Abra **Consulta CNPJ** antes de enviar avisos.")
         _conferir_documentos(dados, f, docs, nomes, ordem)
         _avisar_documentos(dados, docs, nomes, ordem)
     _respostas_que_nao_combinam(dados, f, ordem)
     _passo_sugestoes(dados, f, ordem)
     if next(ordem) == 1:
         st.caption("Nada a resolver agora.")
-    if com_docs:
-        _cartao_outra_data(docs, nomes)
+
 
 
 def _baixar_documentos(dados, f, dig):
@@ -354,21 +356,36 @@ def _passo_sugestoes(dados, f, ordem):
         st.button("Revisar sugestões", on_click=abrir_sugestoes)
 
 
-def _cartao_outra_data(docs, nomes):
-    """Cartão CNPJ de outro dia: a rotina diária consulta a Receita sozinha; o botão fica para quem tem pressa."""
+def consulta_cnpj(dados, f):
+    """Separa a data do cartão das demais pendências sem mudar a decisão da equipe."""
     from regras import receita
-    cartao = [d for d in nomes if (docs.get(d) or {}).get("cartao_data")]
+    if st.session_state.get("_consulta_msg"):
+        st.info(st.session_state.pop("_consulta_msg"))
+    docs = _calculo._docs(dados)
+    pend = f[f["Situação"] == "Pendente (documentos)"]
+    nomes = dict(zip(pend["dig"], pend["Entidade"]))
+    cartao = [d for d in nomes if docs.get(d, {}).get("cartao_data")]
+    outras = {}
+    for d in cartao:
+        itens = docs[d].get("pontos", []) + docs[d].get("confira", [])
+        outras[d] = ", ".join(i.split(":")[0] for i in itens if not i.startswith("Data de emissão:"))
     if not cartao:
+        st.success("Nenhuma inscrição pendente por data de emissão do cartão CNPJ.")
         return
-    cols = st.columns([4, 1], vertical_alignment="center")
-    cols[0].caption(f"CNPJ com data de emissão diferente ou ilegível · {len(cartao)}. "
-                    "Uma consulta válida resolve a data sem pedir novo cartão.")
-    if cols[1].button("Consultar agora", icon=":material/travel_explore:", type="tertiary", key="consultar_receita"):
+    so_data = sum(not outras[d] for d in cartao)
+    st.markdown(f"**{len(cartao)} para consultar** · Só a data do cartão ({so_data}) · "
+                f"Com outras pendências ({len(cartao) - so_data})")
+    st.dataframe(pd.DataFrame([{"Organização": nomes[d], "Falta além da data": outras[d] or "Nada"}
+                               for d in sorted(cartao, key=lambda x: bool(outras[x]))]),
+                 hide_index=True, width="stretch")
+    st.caption("A consulta salva os resultados e recalcula o Ranking. Uma confirmação válida resolve "
+               "apenas a data do cartão e pode mudar quem ocupa as vagas.")
+    if st.button("Consultar e atualizar Ranking", icon=":material/travel_explore:", key="consultar_receita"):
         with st.spinner(f"Consultando {len(cartao)} CNPJ na Receita..."):
             r = receita.consultar(cartao, quem=st.session_state.get("usuario", ""))
         _calculo._externos.clear()
         sem = [nomes[d] for d, v in r.items() if not v]
-        st.session_state["_rk_msg"] = (f"Consulta na Receita feita: {len(r) - len(sem)} de {len(r)}."
+        st.session_state["_consulta_msg"] = (f"Consulta na Receita feita: {len(r) - len(sem)} de {len(r)}."
                                        + (f" Sem resposta: {', '.join(sem)}." if sem else ""))
         st.rerun()
 
@@ -403,7 +420,10 @@ def mostrar():
 
     total = len(f)
     pendente = f["Situação"].isin(PENDENTES)
-    secao = _ui.secao("Ranking", ["Classificação", "A resolver", "Sugestões"])
+    secao = _ui.secao("Ranking", ["Classificação", "A resolver", "Consulta CNPJ", "Sugestões"])
+    if secao == "Consulta CNPJ":
+        consulta_cnpj(dados, f)
+        return
     if secao == "A resolver":
         _a_resolver(dados, f, com_docs)
         return
