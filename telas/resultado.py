@@ -293,20 +293,32 @@ def _avisar_documentos(dados, docs, nomes, ordem):
     if not com_pontos:
         return
     feitos = avisos.carregar("documentos")
-    sem_aviso = sum(1 for d in com_pontos if not (feitos.get(d) or {}).get("avisada_em"))
-    titulo = f"{next(ordem)}. Avisar as pendentes nos documentos · {len(com_pontos)}"
-    if sem_aviso:
-        titulo += f" · {sem_aviso} sem aviso"
+    avisadas = [d for d in com_pontos if (feitos.get(d) or {}).get("avisada_em")]
+    fila = [d for d in com_pontos if d not in avisadas]
+    titulo = f"{next(ordem)}. Pendências documentais · {len(fila)} a avisar · {len(avisadas)} já avisadas"
     with st.expander(titulo, icon=":material/forward_to_inbox:"):
-        st.caption("O e-mail e a mensagem de WhatsApp vêm prontos com o que falta nos documentos e o prazo "
-                   f"da nova inscrição ({contato.PRAZO_REINSCRICAO}). Confira, edite se quiser e envie. "
-                   "Depois marque como avisada: o aviso aparece na coluna Pendência.")
-        rotulos = {d: f"{nomes[d]}{_aviso.titulo_espera(feitos.get(d))}" for d in com_pontos}
-        dig = st.selectbox("Organização", com_pontos, format_func=rotulos.get, key="ranking_avisar_docs")
+        historico = avisadas and st.toggle("Consultar já avisadas", key="rk_docs_historico")
+        if not historico and not fila:
+            st.success("Todas as organizações desta lista já foram avisadas.")
+            return
+        opcoes = avisadas if historico else fila
+        chave = "rk_docs_avisadas" if historico else "rk_docs_fila"
+        if st.session_state.get(chave) not in opcoes:
+            st.session_state.pop(chave, None)
+        dig = st.selectbox("Organização", opcoes, format_func=nomes.get, key=chave)
+        if historico:
+            registro = feitos[dig]
+            status = _aviso.ESPERAS.get(registro.get("espera"), "Aviso registrado")
+            st.caption(f"{status} · Avisada em {registro['avisada_em']}")
+        else:
+            st.caption(f"Prazo para nova inscrição em {contato.PRAZO_REINSCRICAO}. "
+                       "Depois do envio, clique em “Marcar como avisada” para retirar da fila.")
         info = docs.get(dig) or {}
         pontos = info.get("pontos") or []
         for ponto in pontos:
             st.markdown(f"- {ponto}")
+        if historico and not st.checkbox("Preparar novo contato", key=f"rk_reabrir_{dig}"):
+            return
         base = dados[dados["cnpj"].map(so_digitos) == dig]
         row = base.iloc[-1].to_dict() if len(base) else {}
         resp = str(row.get("responsavel") or "")

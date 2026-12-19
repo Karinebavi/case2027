@@ -56,3 +56,25 @@ def test_secoes(pagina, areas, monkeypatch):
             at.selectbox(key="entrevistada").select_index(0).run()
             assert any(b.label == "Salvar parecer" for b in at.button)
             assert not at.exception, [e.value for e in at.exception]
+
+
+def test_fila_de_avisos_documentais():
+    app = AppTest.from_string("""
+from unittest.mock import patch
+import pandas as pd
+import streamlit as st
+from telas import resultado
+nomes = {"11": "Primeira", "22": "Segunda"}
+docs = {d: {"pontos": ["Ata"]} for d in nomes}
+feitos = st.session_state.setdefault("feitos", {"11": {"avisada_em": "18/12"}})
+with patch("regras.avisos.carregar", return_value=feitos), patch("telas._aviso.caixa_email"):
+    resultado._avisar_documentos(pd.DataFrame({"cnpj": list(nomes)}), docs, nomes, iter([1]))
+""").run(timeout=15)
+    assert not app.exception
+    assert app.selectbox[0].options == ["Segunda"]
+    app.session_state["feitos"]["22"] = {"avisada_em": "19/12"}
+    app.run()
+    assert app.success and not app.selectbox
+    app.toggle[0].set_value(True).run()
+    assert app.selectbox[0].options == ["Primeira", "Segunda"]
+    assert app.checkbox and not app.exception
