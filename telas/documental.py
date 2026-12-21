@@ -778,7 +778,7 @@ def _detalhe(f, linha, estado, contatos):
             if linha["novo"] and reg.get("doc_status") != "aprovada":
                 st.warning("Confira o novo envio em Arquivos. A aprovação anterior à releitura está bloqueada.")
             else:
-                _acoes(r, reg, auto, contatos.get(dig, []), dig)
+                _acoes(r, reg, auto, contatos.get(dig, []), dig, doc)
             return
 
         teste = st.session_state.get(f"_teste_{dig}")
@@ -845,7 +845,31 @@ def _cartoes(auto, dig):
                     st.rerun()
 
 
-def _acoes(r, reg, auto, emails, dig):
+def _whatsapp_documental(dig, nome, doc):
+    pontos = doc.get("pontos")
+    if not pontos:
+        return
+    dados = st.session_state["dados"]
+    inscricoes = dados[dados["cnpj"].map(so_digitos) == dig]
+    if len(inscricoes) != 1:
+        st.caption("Confira o cadastro antes de avisar pelo WhatsApp.")
+        return
+    linha = inscricoes.iloc[0]
+    numero = so_digitos(str(linha.get("whatsapp") or ""))
+    if len(numero) in (10, 11):
+        numero = "55" + numero
+    if len(numero) not in (12, 13) or not numero.startswith("55"):
+        st.caption("Sem WhatsApp válido na inscrição.")
+        return
+    mensagem = contato.modelo_whatsapp_documentos(nome, pontos, str(linha.get("responsavel") or ""))
+    if doc.get("aviso"):
+        st.caption(f"Já {doc['aviso']}. Confira antes de reenviar.")
+    st.link_button("Avisar pelo WhatsApp", contato.link_whatsapp(numero, mensagem),
+                   icon=":material/chat:", width="stretch",
+                   help=f"Abre a conversa com o número final {numero[-4:]}. Você revisa e envia.")
+
+
+def _acoes(r, reg, auto, emails, dig, doc):
     if reg.get("doc_status") == "aprovada":
         c = st.columns([3, 1], vertical_alignment="center")
         c[0].success("Aprovada na documental — segue para a entrevista.")
@@ -875,9 +899,9 @@ def _acoes(r, reg, auto, emails, dig):
             corpo = contato.modelo_pedir_documentos(r["Entidade"], resumo.pendencias(auto) if auto else [])
             st.link_button("Pedir documentos", contato.link_email(emails[0], "CASE 2027 — documentos", corpo),
                            icon=":material/mail:", width="stretch")
-            st.caption("Abre o seu e-mail já escrito; você revisa e envia.")
         else:
             st.caption("Sem e-mail na inscrição para pedir os documentos.")
+        _whatsapp_documental(dig, r["Entidade"], doc)
     with b3:
         graves = [f"{titulo}: {t}" for titulo, cor, t in pontos if cor == "vermelho"]
         # O campo começa VAZIO: o motivo é decisão do mentor, não da leitura automática

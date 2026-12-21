@@ -78,3 +78,22 @@ with patch("regras.avisos.carregar", return_value=feitos), patch("telas._aviso.c
     app.toggle[0].set_value(True).run()
     assert app.selectbox[0].options == ["Primeira", "Segunda"]
     assert app.checkbox and not app.exception
+
+
+def test_whatsapp_do_prontuario():
+    from urllib.parse import unquote
+
+    app = AppTest.from_string("""
+import pandas as pd
+import streamlit as st
+from telas.documental import _whatsapp_documental
+st.session_state["dados"] = pd.DataFrame([{"cnpj": "11", "whatsapp": "(41) 99999-0000"}])
+_whatsapp_documental("11", "Exemplo", {"pontos": ["Registro da ata"], "confira": ["Interno"]})
+_whatsapp_documental("11", "Outra", {"confira": ["Interno"]})
+""").run(timeout=30)
+    assert not app.exception
+    links = app.get("link_button")
+    assert len(links) == 1
+    url = unquote(links[0].proto.url)
+    assert url.startswith("https://wa.me/5541999990000?")
+    assert "Exemplo" in url and "Registro da ata" in url and "Interno" not in url
