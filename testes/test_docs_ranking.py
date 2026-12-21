@@ -150,3 +150,21 @@ def test_revisao_exige_versao_e_artigo_de_finalidades():
     assert dados.iloc[0].estatuto == "Não" and dados.iloc[0].data_fundacao == "2077-07-13"
     estado[dig]["doc_auto"]["versao"] = "abc|2"
     assert doc_status.dados_conferidos(dados, estado).equals(dados)
+
+
+# Karine (21/12/2026): sem o cartão CNPJ, a consulta na Receita depois da inscrição vale no lugar dele.
+def test_cartao_nao_enviado_resolvido_pela_receita():
+    sem = _leitura(cartao=None)
+    av = R.avaliar(sem, data_inscricao=INSCRICAO)
+    assert av["resultado"] == "NAO_APTO" and "cartão CNPJ" in av["faltam"]
+    av2 = R.avaliar(sem, data_inscricao=INSCRICAO, receita=_rf())
+    assert "cartão CNPJ" not in av2["faltam"]
+    assert [i["status"] for i in av2["itens"] if i["item"] == "Cartão CNPJ"] == ["OK"]
+    # empresa (natureza 2xxx) ou consulta anterior à inscrição não valem
+    assert R.avaliar(sem, data_inscricao=INSCRICAO, receita=_rf(natureza_codigo="2062"))["resultado"] == "NAO_APTO"
+    assert R.avaliar(sem, data_inscricao=INSCRICAO, receita=_rf(quando="01/01/2026"))["resultado"] == "NAO_APTO"
+    # o Ranking passa a oferecer a consulta para quem não mandou o cartão
+    dados = pd.DataFrame({"cnpj": ["11111111000111"], "data_envio": ["06/11/2026"],
+                          "cidade": ["Cidade Exemplo"], "uf": ["MG"]})
+    r = doc_status.resultados({"11111111000111": {"doc_leitura": {"leitura": sem}}}, dados, receita={})
+    assert r["11111111000111"]["cartao_data"] is True

@@ -137,8 +137,21 @@ def _documentos(L, insc):
 def _cartao(L, insc):
     c = L.get("cartao")
     if not c:
+        # Karine (21/12/2026): sem o cartão, a consulta na Receita depois da inscrição vale no lugar dele
+        # (ATIVA, associação e aberta até o corte), como já vale para o cartão de outra data.
+        rf = insc.get("receita") or {}
+        rf_dia, di = data(rf.get("quando")), insc.get("data_inscricao")
+        ab = data(rf.get("data_abertura"))
+        if (str(rf.get("situacao", "")).upper().startswith("ATIVA") and rf_dia and di and rf_dia >= di
+                and str(rf.get("natureza_codigo") or "").strip()
+                and not str(rf.get("natureza_codigo")).startswith("2")
+                and not (ab and ab > CORTE_ABERTURA)):
+            return [_item("cartao", "Cartão CNPJ", OK,
+                          f"Cartão não enviado; CNPJ consultado na Receita em {_br(rf_dia)}: ATIVA "
+                          f"({rf.get('natureza') or 'associação'}). A consulta vale como o cartão.")]
         return [_item("cartao", "Cartão CNPJ", NAO_APTO, "Cartão CNPJ não encontrado entre os documentos "
-                      "(um Quadro de Sócios ou uma consulta do TCU não substituem o cartão).")]
+                      "(um Quadro de Sócios ou uma consulta do TCU não substituem o cartão). A consulta na "
+                      "Receita pode valer no lugar dele.")]
     ev = _ev(c.get("arquivo"), c.get("pagina"))
     itens = []
     sit = _sem_acento(c.get("situacao_cadastral"))
@@ -381,7 +394,9 @@ def avaliar(leitura, cnpj=None, data_inscricao=None, cidade_uf=None, receita=Non
     pior = max((i["status"] for i in itens), key=_PESO.get, default=OK)
     # Decisão da Karine (08/12/2026): sem cartão CNPJ, sem esporte nas finalidades do estatuto,
     # mandato vencido, estatuto/ata sem registro em cartório ou sem ata da diretoria = NÃO APTO.
-    faltam = [nome for nome, falta in (("cartão CNPJ", not leitura.get("cartao")),
+    # (21/12/2026) cartão não enviado, mas a consulta na Receita valeu no lugar dele: não falta
+    cartao_pela_receita = any(i["item"] == "Cartão CNPJ" and i["status"] == OK for i in itens)
+    faltam = [nome for nome, falta in (("cartão CNPJ", not leitura.get("cartao") and not cartao_pela_receita),
                                        ("estatuto", not leitura.get("estatuto")),
                                        ("ata da diretoria", not _ata_da_diretoria(leitura))) if falta]
     if pior == NAO_APTO or faltam:
