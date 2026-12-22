@@ -122,8 +122,13 @@ def _documentos(L, insc):
                            "Nem todos os documentos parecem ser da mesma entidade. "
                            + (ent.get("observacao") or "")))
     campo = {"cartao_cnpj": "Cartão CNPJ", "estatuto": "Estatuto", "ata": "Ata"}
+    # (22/12/2026) a triagem olha só o texto embutido; se a leitura pelas imagens usou o arquivo,
+    # ele é o documento certo e não se pede outro.
+    lidos = {str(b.get("arquivo") or "").strip().lower()
+             for b in [L.get("cartao"), L.get("estatuto"), *(L.get("atas") or []),
+                       *(L.get("outros_estatutos") or [])] if isinstance(b, dict)} - {""}
     for t in L.get("_triagem") or []:
-        if not t.get("passa"):
+        if not t.get("passa") and str(t.get("nome") or "").strip().lower() not in lidos:
             itens.append(_item("documentos", f"Arquivo fora do padrão ({campo.get(t.get('grupo'), t.get('grupo'))})",
                                PENDENCIA, f"{t.get('nome')}: {t.get('motivo')}. Não foi lido — peça o documento "
                                "certo.", _ev(t.get("nome"), 1)))
