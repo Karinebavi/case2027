@@ -685,14 +685,28 @@ def _quadro(linhas):
 
 # ------------------------------------------------------------------ detalhe
 
-def _cartao_novo(dig, nome):
+def _cartao_novo(dig, nome, pede_receita=False):
     """Cartão CNPJ enviado com outra data: mostra que o sistema tirou um novo na Receita (e o comprovante)."""
     from regras import receita
     consulta = receita.carregar_todas().get(so_digitos(dig))
     if not consulta:
+        # (21/12/2026) cartão faltando ou de outra data: tirar o cartão na Receita daqui mesmo
+        if pede_receita:
+            c = st.columns([4, 1], vertical_alignment="center")
+            c[0].info("O cartão CNPJ não veio ou é de outra data. A consulta na Receita vale no lugar dele "
+                      "(ATIVA e associação).", icon=":material/badge:")
+            if c[1].button("Consultar na Receita", icon=":material/travel_explore:", width="stretch",
+                           key=f"receita_{dig}"):
+                with st.spinner("Consultando na Receita..."):
+                    r = receita.consultar([so_digitos(dig)], quem=st.session_state.get("usuario", ""))
+                _calculo._externos.clear()
+                ok = any(r.values())
+                st.session_state["_doc_msg"] = ("Consulta na Receita feita: o resultado já foi recalculado."
+                                                if ok else "A Receita não respondeu agora. Tente de novo.")
+                st.rerun()
         return
     c = st.columns([4, 1], vertical_alignment="center")
-    c[0].success(receita.resumo(consulta) + ". Vale no lugar do cartão enviado com outra data.",
+    c[0].success(receita.resumo(consulta) + ". Vale no lugar do cartão (não enviado ou de outra data).",
                  icon=":material/verified:")
     try:
         c[1].download_button("Ver cartão novo", receita.comprovante_pdf(dig, consulta, nome),
@@ -774,7 +788,8 @@ def _detalhe(f, linha, estado, contatos):
                             st.caption(texto)
             else:
                 st.info("Sem análise. Consulte os anexos em Arquivos ou acompanhe a fila de leitura.")
-            _cartao_novo(dig, r["Entidade"])
+            docs_calc = _calculo._docs(st.session_state["dados"]) or {}
+            _cartao_novo(dig, r["Entidade"], pede_receita=bool(docs_calc.get(dig, {}).get("cartao_data")))
             if linha["novo"] and reg.get("doc_status") != "aprovada":
                 st.warning("Confira o novo envio em Arquivos. A aprovação anterior à releitura está bloqueada.")
             else:

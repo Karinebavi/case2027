@@ -105,9 +105,12 @@ def resultados(estado, dados, receita=None, avisos_docs=None):
                 if res == AJUSTES and not pontos:
                     motivo = "Conferência da equipe: " + motivo
                 # cartão de outro dia: a consulta na Receita pode resolver sem reenvio
-                cartao_data = any(i["item"] == "Data de emissão" and i["status"] != "OK" for i in av["itens"])
+                # (21/12/2026) cartão não enviado também: a consulta na Receita pode valer no lugar dele
+                cartao_data = any(i["item"] in ("Data de emissão", "Cartão CNPJ") and i["status"] != "OK"
+                                  for i in av["itens"])
                 # cartão de outra data resolvido pela consulta na Receita ("tiramos um novo")
-                if any("confirmado na Receita" in i["motivo"] for i in av["itens"]):
+                if any("confirmado na Receita" in i["motivo"] or "consultado na Receita" in i["motivo"]
+                       for i in av["itens"]):
                     cartao_receita = f"Cartão novo tirado na Receita em {(receita.get(d) or {}).get('quando', '')}"
             except Exception as erro:  # nunca derruba o Ranking
                 print(f"[doc_status] {type(erro).__name__}")
