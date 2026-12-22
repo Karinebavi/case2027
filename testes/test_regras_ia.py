@@ -269,3 +269,13 @@ def test_gabarito(arquivo):
     av = R.avaliar(L, data_inscricao=_INSCRICAO_CASO[caso], hoje=_INSCRICAO_CASO[caso])
     for bloco, st in _ESPERADO[caso].items():
         assert av["blocos"].get(bloco) == st, (bloco, [i for i in av["itens"] if i["bloco"] == bloco])
+
+
+# (22/12/2026) triagem recusou pelo texto embutido, mas a leitura pelas imagens usou o arquivo.
+def test_arquivo_recusado_na_triagem_mas_lido_nao_vira_pendencia():
+    L = _leitura()
+    nome = L["estatuto"]["arquivo"]
+    L["_triagem"] = [{"grupo": "estatuto", "nome": nome, "passa": False, "motivo": "não é o documento pedido"}]
+    assert not [i for i in R.avaliar(L, data_inscricao=INSCRICAO)["itens"] if "fora do padrão" in i["item"]]
+    L["_triagem"][0]["nome"] = "outro arquivo.pdf"
+    assert [i for i in R.avaliar(L, data_inscricao=INSCRICAO)["itens"] if "fora do padrão" in i["item"]]
