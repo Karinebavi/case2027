@@ -259,7 +259,7 @@ def _a_resolver(dados, f, com_docs):
         if qtd:
             st.info(f"{qtd} com data do cartão pendente. Abra **Consulta CNPJ** antes de enviar avisos.")
         _conferir_documentos(dados, f, docs, nomes, ordem)
-        _avisar_documentos(dados, docs, nomes, ordem)
+        _avisar_documentos(dados, f, ordem)
     _respostas_que_nao_combinam(dados, f, ordem)
     _passo_sugestoes(dados, f, ordem)
     if next(ordem) == 1:
@@ -287,51 +287,22 @@ def _conferir_documentos(dados, f, docs, nomes, ordem):
                         titulo=f"{next(ordem)}. Conferir os documentos (equipe)", chave="rk")
 
 
-def _avisar_documentos(dados, docs, nomes, ordem):
-    """Aviso por e-mail/WhatsApp com o que falta nos documentos (e o prazo da nova inscrição)."""
-    from regras import avisos, contato
-    from telas import _aviso
-    com_pontos = [d for d in nomes if (docs.get(d) or {}).get("pontos")]
-    if not com_pontos:
+def _avisar_documentos(dados, f, ordem):
+    """Avisos de documentos: aqui só os números; a lista completa fica em Documentos > Avisos."""
+    from telas import _avisos_docs
+    g, _, _ = _avisos_docs.resumo(dados, f)
+    avisar, reenviou, esperando = (len(g[k]) for k in (_avisos_docs.AVISAR, _avisos_docs.REENVIOU,
+                                                       _avisos_docs.ESPERANDO))
+    if not (avisar or reenviou or esperando):
         return
-    feitos = avisos.carregar("documentos")
-    avisadas = [d for d in com_pontos if (feitos.get(d) or {}).get("avisada_em")]
-    fila = [d for d in com_pontos if d not in avisadas]
-    titulo = f"{next(ordem)}. Pendências documentais · {len(fila)} a avisar · {len(avisadas)} já avisadas"
-    with st.expander(titulo, icon=":material/forward_to_inbox:"):
-        historico = avisadas and st.toggle("Consultar já avisadas", key="rk_docs_historico")
-        if not historico and not fila:
-            st.success("Todas as organizações desta lista já foram avisadas.")
-            return
-        opcoes = avisadas if historico else fila
-        chave = "rk_docs_avisadas" if historico else "rk_docs_fila"
-        if st.session_state.get(chave) not in opcoes:
-            st.session_state.pop(chave, None)
-        dig = st.selectbox("Organização", opcoes, format_func=nomes.get, key=chave)
-        if historico:
-            registro = feitos[dig]
-            status = _aviso.ESPERAS.get(registro.get("espera"), "Aviso registrado")
-            st.caption(f"{status} · Avisada em {registro['avisada_em']}")
-        else:
-            st.caption(f"Prazo para nova inscrição em {contato.PRAZO_REINSCRICAO}. "
-                       "Depois do envio, clique em “Marcar como avisada” para retirar da fila.")
-        info = docs.get(dig) or {}
-        pontos = info.get("pontos") or []
-        for ponto in pontos:
-            st.markdown(f"- {ponto}")
-        if historico and not st.checkbox("Preparar novo contato", key=f"rk_reabrir_{dig}"):
-            return
-        base = dados[dados["cnpj"].map(so_digitos) == dig]
-        row = base.iloc[-1].to_dict() if len(base) else {}
-        resp = str(row.get("responsavel") or "")
-        corpo = contato.modelo_documentos_lidos(nomes[dig], pontos, resp,
-                                                nao_apto=info.get("resultado") == "NAO_APTO")
-        zap = contato.modelo_whatsapp_documentos(nomes[dig], pontos, resp)
-        extra = {"cnpj": dig, "nome": nomes[dig]}
-        _aviso.caixa_email(f"rk_docs_{dig}", row, contato.ASSUNTO_DOCUMENTOS, corpo, feitos.get(dig),
-                           lambda aviso, d=dig: (avisos.marcar("documentos", d, {**aviso, **extra}),
-                                                 _calculo._externos.clear()),
-                           whatsapp=zap)
+    with st.expander(f"{next(ordem)}. Avisos de documentos · {avisar + reenviou} a avisar · "
+                     f"{esperando} esperando resposta", icon=":material/forward_to_inbox:"):
+        st.markdown(f"- Precisa avisar: **{avisar}**\n- Reenviou depois do aviso (avisar de novo): **{reenviou}**"
+                    f"\n- Avisada, esperando resposta: **{esperando}**")
+        if st.button("Abrir os avisos", icon=":material/arrow_forward:", key="rk_abrir_avisos"):
+            st.session_state["doc_area"] = "Avisos"
+            st.session_state.pop("_doc_sel", None)
+            st.switch_page(_ui.PAGINAS[3])
 
 
 def _passo_sugestoes(dados, f, ordem):
