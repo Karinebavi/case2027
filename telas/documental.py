@@ -337,8 +337,13 @@ def mostrar():
     if not selecionada:
         if filtro:
             ss["doc_area"] = "Organizações"
-        secao = st.segmented_control("Área", ["Organizações", "Eliminadas", "Consulta CNPJ", "Leitura manual", "Relatórios", "Descartadas"],
+        secao = st.segmented_control("Área", ["Organizações", "Avisos", "Eliminadas", "Consulta CNPJ", "Leitura manual",
+                                              "Relatórios", "Descartadas"],
                                      default="Organizações", key="doc_area", label_visibility="collapsed")
+        if secao == "Avisos":
+            from telas import _avisos_docs
+            _avisos_docs.tela(dados, f)
+            return
         if secao == "Eliminadas":
             _eliminadas(eliminadas, estado, dados, f)
             return
