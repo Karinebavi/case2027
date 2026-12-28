@@ -55,6 +55,12 @@ def _digitos(t):
 def data(txt, fim_do_mes=False):
     """'dd/mm/aaaa' ou 'mm/aaaa' -> date. mm/aaaa vira dia 1 (ou o último dia)."""
     s = str(txt or "")
+    m = re.fullmatch(r"\s*(\d{4})-(\d{2})-(\d{2}).*", s)  # aaaa-mm-dd (consulta na Receita)
+    if m:
+        try:
+            return dt.date(int(m[1]), int(m[2]), int(m[3]))
+        except ValueError:
+            return None
     m = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", s)
     if m:
         try:
@@ -185,7 +191,17 @@ def _cartao(L, insc):
         itens.append(_item("cartao", "Natureza jurídica", CONFIRA, "Não deu para ler a natureza jurídica.", ev))
 
     ab = data(c.get("data_abertura"))
-    if not ab:
+    # Karine (28/12/2026): abertura ilegível no cartão -> vale a data da consulta na Receita.
+    ab_rf = data((insc.get("receita") or {}).get("data_abertura"))
+    if not ab and ab_rf:
+        if ab_rf > CORTE_ABERTURA:
+            itens.append(_item("cartao", "Data de abertura", NAO_APTO,
+                               f"Aberta em {_br(ab_rf)} (consulta na Receita), depois de {_br(CORTE_ABERTURA)} "
+                               "— não terá 1 ano de funcionamento.", ev))
+        else:
+            itens.append(_item("cartao", "Data de abertura", OK,
+                               f"Data ilegível no cartão. Aberta em {_br(ab_rf)} (consulta na Receita).", ev))
+    elif not ab:
         itens.append(_item("cartao", "Data de abertura", CONFIRA, "Não deu para ler a data de abertura.", ev))
     elif ab > CORTE_ABERTURA:
         itens.append(_item("cartao", "Data de abertura", NAO_APTO,
