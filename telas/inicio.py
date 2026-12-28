@@ -25,6 +25,8 @@ def mostrar():
         with st.popover("Rotina", icon=":material/schedule:"):
             sinal()
             st.caption("O histórico do agendador é independente das leituras feitas pela equipe.")
+            if _ui.PAGINAS and 8 in _ui.PAGINAS:
+                st.page_link(_ui.PAGINAS[8], label="Abrir a rotina diária", icon=":material/schedule:")
     ultima = atualizacao.ultima()
     if ultima and ultima.get("quando"):
         hora = dt.datetime.fromisoformat(ultima["quando"]).astimezone(monitor.BR)

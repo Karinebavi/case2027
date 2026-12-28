@@ -16,7 +16,7 @@ import streamlit as st
 
 from regras import auth, nuvem, feedback
 from telas import (login, importar, resultado, analises, documental,
-                   entrevistas, fichas, dashboard, _calculo, _ui)
+                   entrevistas, fichas, dashboard, rotina, _calculo, _ui)
 import tema
 
 st.set_page_config(page_title="CASE 2027", page_icon=":material/sports_soccer:", layout="wide")
@@ -43,6 +43,7 @@ PAGINAS = {
     6: st.Page(fichas.mostrar, title="Selecionadas", icon=":material/workspace_premium:",
                url_path="selecionadas"),
     7: st.Page(dashboard.mostrar, title="Relatórios", icon=":material/monitoring:", url_path="relatorios"),
+    8: st.Page(rotina.mostrar, title="Rotina diária", icon=":material/schedule:", url_path="rotina"),
 }
 _ui.PAGINAS = PAGINAS
 
@@ -65,7 +66,7 @@ if "vagas" not in st.session_state:  # quantidade de vagas salva no banco (vale 
 
 pagina = st.navigation({"Seleção": [PAGINAS[i] for i in (0, 1, 2, 3)],
                         "Decisões": [PAGINAS[i] for i in (4, 5, 6)],
-                        "Análise": [PAGINAS[7]]}, position="sidebar")
+                        "Análise": [PAGINAS[7], PAGINAS[8]]}, position="sidebar")
 
 with st.sidebar:
     st.caption(_ui.contexto())
