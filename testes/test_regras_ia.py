@@ -279,3 +279,15 @@ def test_arquivo_recusado_na_triagem_mas_lido_nao_vira_pendencia():
     assert not [i for i in R.avaliar(L, data_inscricao=INSCRICAO)["itens"] if "fora do padrão" in i["item"]]
     L["_triagem"][0]["nome"] = "outro arquivo.pdf"
     assert [i for i in R.avaliar(L, data_inscricao=INSCRICAO)["itens"] if "fora do padrão" in i["item"]]
+
+
+# Karine (28/12/2026): abertura ilegível no cartão -> a data da consulta na Receita resolve.
+def test_abertura_ilegivel_resolvida_pela_receita():
+    L = _leitura()
+    L["cartao"]["data_abertura"] = None
+    item = lambda av: [i for i in av["itens"] if i["item"] == "Data de abertura"][0]
+    assert item(R.avaliar(L, data_inscricao=INSCRICAO))["status"] == "CONFIRA"
+    rf = {"situacao": "ATIVA", "natureza_codigo": "3999", "quando": "10/11/2026", "data_abertura": "2022-06-08"}
+    assert item(R.avaliar(L, data_inscricao=INSCRICAO, receita=rf))["status"] == "OK"
+    rf = {**rf, "data_abertura": "2026-10-01"}
+    assert item(R.avaliar(L, data_inscricao=INSCRICAO, receita=rf))["status"] == "NAO_APTO"
